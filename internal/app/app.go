@@ -27,6 +27,7 @@ import (
 	"github.com/pullcue/pullcue/internal/notify"
 	"github.com/pullcue/pullcue/internal/pass"
 	"github.com/pullcue/pullcue/internal/peopleleft"
+	"github.com/pullcue/pullcue/internal/poll"
 	"github.com/pullcue/pullcue/internal/queue"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/router"
@@ -187,16 +188,18 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 		Now:        time.Now,
 		Log:        log.With("component", "pass"),
 	})
+	allowances := poll.NewAllowances()
 	looker := catchup.NewLooker(catchup.LookerDeps{
-		Records: db,
-		GitHub:  installations{gh},
-		Passes:  passes,
-		Now:     time.Now,
-		Log:     log.With("component", "look"),
+		Records:    db,
+		GitHub:     installations{gh},
+		Passes:     passes,
+		Allowances: allowances,
+		Now:        time.Now,
+		Log:        log.With("component", "look"),
 	})
 	gh.ObserveLimit = func(l githubapp.Limit) {
 		m.GitHubLimit(l.Installation, l.Resource, l.Remaining, l.Reset)
-		looker.ObserveLimit(l)
+		allowances.Observe(l)
 	}
 	ruleService := rules.NewService(rules.Deps{
 		Records:   db,

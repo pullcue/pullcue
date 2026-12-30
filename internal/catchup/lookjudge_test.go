@@ -5,13 +5,12 @@ package catchup
 
 import (
 	"errors"
-	"fmt"
-	"net/http"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/poll"
 	"github.com/pullcue/pullcue/internal/records"
 )
 
@@ -80,17 +79,6 @@ func TestMarkAfter(t *testing.T) {
 	}
 }
 
-func TestWaiting(t *testing.T) {
-	for n, minutes := range []int{1, 1, 2, 4, 8, 15, 15, 15} {
-		if got := waiting(n); got != time.Duration(minutes)*time.Minute {
-			t.Errorf("waiting(%d) = %v, want %d minutes", n, got, minutes)
-		}
-	}
-	if got := waiting(1000); got != 15*time.Minute {
-		t.Errorf("waiting(1000) = %v", got)
-	}
-}
-
 func TestLastTry(t *testing.T) {
 	for _, tt := range []struct {
 		failed, fails, pr int
@@ -115,22 +103,6 @@ func TestBlames(t *testing.T) {
 	} {
 		if got := blames(5, tt.read); got != tt.want {
 			t.Errorf("%s: %v, want %v", tt.name, got, tt.want)
-		}
-	}
-}
-
-func TestWaitOf(t *testing.T) {
-	early, late := &waitError{until: at(1)}, &waitError{until: at(2)}
-	for _, tt := range []struct {
-		name string
-		errs []error
-		want *waitError
-	}{
-		{"no wait", []error{nil, errUnread, errors.New("bad")}, nil},
-		{"the last to end", []error{nil, early, fmt.Errorf("x: %w", late), early}, late},
-	} {
-		if got := waitOf(tt.errs); got != tt.want {
-			t.Errorf("%s: %+v, want %+v", tt.name, got, tt.want)
 		}
 	}
 }
@@ -166,54 +138,20 @@ func TestInTurn(t *testing.T) {
 	}
 }
 
-func TestMeaningOf(t *testing.T) {
-	limited := &githubapp.Error{Status: 403, RateLimited: true, LimitedUntil: at(5)}
-	a := newAllowances()
+func TestDoneFirst(t *testing.T) {
+	bad, wait := errors.New("bad"), &poll.WaitError{}
 	for _, tt := range []struct {
 		name string
-		err  error
-		want meaning
+		errs []error
+		want int
 	}{
-		{"nothing", nil, done},
-		{"not begun", errUnread, unread},
-		{"a rate limit", a.note(7, limited, at(0)), waits},
-		{"a query's rate limit", a.note(7, fmt.Errorf("x: %w", &githubapp.GraphQLError{Errors: []githubapp.GraphQLMessage{{Type: "RATE_LIMITED"}}}), at(0)), waits},
-		{"suspended", a.note(7, &githubapp.Error{Status: 403, Message: "This installation has been suspended"}, at(0)), waits},
-		{"uninstalled", a.note(7, fmt.Errorf("x: %w", githubapp.ErrInstallationGone), at(0)), gone},
-		{"a 403 that names no limit", a.note(7, &githubapp.Error{Status: 403, Message: "Resource not accessible by integration"}, at(0)), failed},
-		{"a 404", a.note(7, &githubapp.Error{Status: http.StatusNotFound}, at(0)), failed},
-		{"a conflict of a pull request's record", fmt.Errorf("x: %w", records.ErrConflict), failed},
+		{"all done", []error{nil, nil}, 2},
+		{"a failure", []error{nil, bad, nil, bad}, 1},
+		{"a wait", []error{nil, nil, wait, poll.ErrUnread}, 2},
+		{"none begun", []error{poll.ErrUnread, poll.ErrUnread}, 0},
 	} {
-		if got := meaningOf(tt.err); got != tt.want {
-			t.Errorf("%s means %d, want %d", tt.name, got, tt.want)
-		}
-	}
-}
-
-func TestDeciding(t *testing.T) {
-	var (
-		bad  = errors.New("bad")
-		wait = &waitError{}
-		no   = fmt.Errorf("x: %w", githubapp.ErrInstallationGone)
-	)
-	for _, tt := range []struct {
-		name            string
-		errs            []error
-		deciding, first int
-	}{
-		{"all done", []error{nil, nil}, -1, 2},
-		{"the first failure", []error{nil, bad, nil, bad}, 1, 1},
-		{"a wait", []error{nil, nil, wait, errUnread}, 2, 2},
-		{"a failure after a wait", []error{nil, wait, bad, errUnread}, 2, 1},
-		{"a wait after one not begun", []error{errUnread, wait}, 1, 0},
-		{"none begun", []error{errUnread, errUnread}, 0, 0},
-		{"uninstalled", []error{bad, wait, no, bad}, 2, 0},
-	} {
-		if got := deciding(tt.errs); got != tt.deciding {
-			t.Errorf("%s: decided by %d, want %d", tt.name, got, tt.deciding)
-		}
-		if got := doneFirst(tt.errs); got != tt.first {
-			t.Errorf("%s: %d are done first, want %d", tt.name, got, tt.first)
+		if got := doneFirst(tt.errs); got != tt.want {
+			t.Errorf("%s: %d are done first, want %d", tt.name, got, tt.want)
 		}
 	}
 }

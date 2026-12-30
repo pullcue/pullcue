@@ -5,7 +5,6 @@ package catchup
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -20,7 +19,9 @@ import (
 
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/githubapp/githubtest"
 	"github.com/pullcue/pullcue/internal/pass"
+	"github.com/pullcue/pullcue/internal/poll"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/settings"
 	"github.com/pullcue/pullcue/internal/store"
@@ -32,9 +33,15 @@ var _ Passes = (*pass.Runner)(nil)
 const (
 	owner     = 1
 	desk      = records.DeliveryName("desk")
-	mergeSHA  = "mmm"
-	author    = 42
+	mergeSHA  = githubtest.MergeSHA
+	author    = githubtest.Author
 	theAuthor = "U42"
+)
+
+var (
+	open, failing, closed, merged = githubtest.Open, githubtest.Failing, githubtest.Closed, githubtest.Merged
+	errBad                        = githubtest.ErrBad
+	refusedLimit                  = githubtest.RefusedLimit
 )
 
 // outage is GitHub, a store and any number of copies of PullCue, on the clock of a
@@ -44,7 +51,7 @@ type outage struct {
 	begun time.Time
 	mem   store.Store
 	db    *records.DB
-	gh    *fakeGitHub
+	gh    *githubtest.GitHub
 	// logged is what every copy logs, from DEBUG up.
 	logged *lockedBuffer
 }
@@ -79,7 +86,7 @@ func inOutage(t *testing.T, s store.Store, test func(*outage)) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		o := &outage{T: t, begun: time.Now(), mem: s, db: records.New(s), logged: &lockedBuffer{}}
-		o.gh = &fakeGitHub{o: o, repos: map[int64]*fakeRepo{}, covers: map[int64]int64{}}
+		o.gh = githubtest.NewGitHub()
 		test(o)
 	})
 }
@@ -103,8 +110,8 @@ func (o *outage) missed(installation, repo int64, times ...time.Time) {
 	if _, err := o.db.AddMissed(ctx, records.InstallationID(installation), records.RepositoryID(repo), times, o.now()); err != nil {
 		o.Fatal(err)
 	}
-	if _, said := o.gh.covers[repo]; !said {
-		o.gh.covers[repo] = installation
+	if _, said := o.gh.Covers[repo]; !said {
+		o.gh.Covers[repo] = installation
 	}
 }
 
@@ -166,223 +173,9 @@ func (o *outage) entries() []string {
 	return out
 }
 
-// fakeRepo is a repository on GitHub. Its pull requests are kept with the times at
-// which they were last updated.
-type fakeRepo struct {
-	id      int64
-	name    string
-	prs     map[int]githubapp.PullRequest
-	updated map[int]time.Time
-	// runs are the workflow runs that have finished, by their commit.
-	runs map[string][]githubapp.WorkflowRunEvent
-}
-
-// put opens or changes a pull request, at a time.
-func (r *fakeRepo) put(at time.Time, pr githubapp.PullRequest) {
-	pr.RepositoryID, pr.Repository = r.id, r.name
-	r.prs[pr.Number], r.updated[pr.Number] = pr, at
-}
-
-// fakeGitHub answers every call that a look and its passes make.
-type fakeGitHub struct {
-	o  *outage
-	mu sync.Mutex
-	// repos are the repositories by ID.
-	repos map[int64]*fakeRepo
-	// covers is the installation that covers each repository, by their IDs, or 0 for
-	// none.
-	covers map[int64]int64
-	// before runs before each call, by the name of the operation, and can refuse it.
-	// n is the number of the pull request, for a read of one.
-	before func(op string, installation int64, n int) error
-	// takes is how long the read of a pull request takes.
-	takes time.Duration
-	// slow is how long the reads of some pull requests take instead.
-	slow map[int]time.Duration
-
-	calls []string
-	// lists is the time that each list went back to.
-	lists []time.Time
-	// reading counts the reads in hand, and most how many there were at once.
-	reading, most int
-}
-
-// repo makes a repository, which every installation can read.
-func (f *fakeGitHub) repo(id int64) *fakeRepo {
-	r := &fakeRepo{id: id, name: fmt.Sprintf("acme/r%d", id), prs: map[int]githubapp.PullRequest{}, updated: map[int]time.Time{}, runs: map[string][]githubapp.WorkflowRunEvent{}}
-	f.repos[id] = r
-	return r
-}
-
-func (f *fakeGitHub) call(op string, installation int64, n int) error {
-	f.mu.Lock()
-	what := op
-	if n != 0 {
-		what = fmt.Sprintf("%s %d", op, n)
-	}
-	f.calls = append(f.calls, what)
-	before := f.before
-	f.mu.Unlock()
-	if before != nil {
-		return before(op, installation, n)
-	}
-	return nil
-}
-
-func (f *fakeGitHub) RepositoryByID(ctx context.Context, installation, id int64) (githubapp.Repository, bool, error) {
-	if err := errors.Join(f.call("repository", installation, 0), ctx.Err()); err != nil {
-		return githubapp.Repository{}, false, err
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	r, ok := f.repos[id]
-	if !ok {
-		return githubapp.Repository{}, false, nil
-	}
-	return githubapp.Repository{ID: r.id, FullName: r.name}, true, nil
-}
-
-func (f *fakeGitHub) RepositoryInstallationByID(ctx context.Context, id int64) (githubapp.Installation, bool, error) {
-	if err := errors.Join(f.call("installation", 0, 0), ctx.Err()); err != nil {
-		return githubapp.Installation{}, false, err
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.repos[id] == nil || f.covers[id] == 0 {
-		return githubapp.Installation{}, false, nil
-	}
-	return githubapp.Installation{ID: f.covers[id]}, true, nil
-}
-
-func (f *fakeGitHub) named(name string) *fakeRepo {
-	for _, r := range f.repos {
-		if r.name == name {
-			return r
-		}
-	}
-	return nil
-}
-
-func (f *fakeGitHub) PullRequestsUpdatedSince(ctx context.Context, installation int64, owner, name string, since time.Time) (githubapp.UpdatedPullRequests, bool, error) {
-	if err := errors.Join(f.call("list", installation, 0), ctx.Err()); err != nil {
-		return githubapp.UpdatedPullRequests{}, false, err
-	}
-	f.mu.Lock()
-	f.lists = append(f.lists, since)
-	r := f.named(owner + "/" + name)
-	f.mu.Unlock()
-	if r == nil {
-		return githubapp.UpdatedPullRequests{}, false, nil
-	}
-	list := githubapp.UpdatedPullRequests{RepositoryID: r.id}
-	for {
-		page := f.page(r, list.PullRequests)
-		for _, pr := range page {
-			if pr.UpdatedAt.Before(since) {
-				return list, true, nil
-			}
-			list.PullRequests = append(list.PullRequests, pr)
-		}
-		if len(page) < listPage {
-			return list, true, nil
-		}
-		if err := errors.Join(f.call("page", installation, 0), ctx.Err()); err != nil {
-			return githubapp.UpdatedPullRequests{}, false, err
-		}
-	}
-}
-
-// page gives the pull requests that come after those of the pages before it, as they
-// are at present, the one that was updated last at the front.
-func (f *fakeGitHub) page(r *fakeRepo, before []githubapp.UpdatedPullRequest) []githubapp.UpdatedPullRequest {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	order := func(a, b githubapp.UpdatedPullRequest) int {
-		return cmp.Or(b.UpdatedAt.Compare(a.UpdatedAt), cmp.Compare(a.Number, b.Number))
-	}
-	var page []githubapp.UpdatedPullRequest
-	for n, at := range r.updated {
-		pr := githubapp.UpdatedPullRequest{Number: n, UpdatedAt: at, State: r.prs[n].State, ClosedAt: r.prs[n].ClosedAt}
-		if len(before) == 0 || order(pr, before[len(before)-1]) > 0 {
-			page = append(page, pr)
-		}
-	}
-	slices.SortFunc(page, order)
-	return page[:min(len(page), listPage)]
-}
-
-func (f *fakeGitHub) PullRequest(ctx context.Context, installation int64, owner, name string, number int, _ bool) (githubapp.PullRequest, bool, error) {
-	f.mu.Lock()
-	f.reading++
-	f.most = max(f.most, f.reading)
-	f.mu.Unlock()
-	defer func() {
-		f.mu.Lock()
-		f.reading--
-		f.mu.Unlock()
-	}()
-	if err := f.call("read", installation, number); err != nil {
-		return githubapp.PullRequest{}, false, err
-	}
-	if takes := cmp.Or(f.slow[number], f.takes); takes > 0 {
-		select {
-		case <-time.After(takes):
-		case <-ctx.Done():
-			return githubapp.PullRequest{}, false, ctx.Err()
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		return githubapp.PullRequest{}, false, err
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	r := f.named(owner + "/" + name)
-	if r == nil {
-		return githubapp.PullRequest{}, false, nil
-	}
-	pr, ok := r.prs[number]
-	return pr, ok, nil
-}
-
-func (f *fakeGitHub) FinishedRuns(ctx context.Context, installation int64, owner, name, sha string) ([]githubapp.WorkflowRunEvent, bool, error) {
-	if err := errors.Join(f.call("runs "+sha, installation, 0), ctx.Err()); err != nil {
-		return nil, false, err
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	r := f.named(owner + "/" + name)
-	if r == nil || r.runs == nil {
-		return nil, false, nil
-	}
-	return r.runs[sha], true, nil
-}
-
-// made gives the calls since the last time it was asked.
-func (f *fakeGitHub) made() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	calls := f.calls
-	f.calls = nil
-	return calls
-}
-
-// reads gives the pull requests read since the last time the calls were asked for, in
-// order of their numbers.
-func (f *fakeGitHub) reads() []int {
-	var out []int
-	for _, c := range f.made() {
-		var n int
-		if _, err := fmt.Sscanf(c, "read %d", &n); err == nil {
-			out = append(out, n)
-		}
-	}
-	slices.Sort(out)
-	return out
-}
-
 func (o *outage) wantReads(when string, want ...int) {
 	o.Helper()
-	if got := o.gh.reads(); !slices.Equal(got, want) {
+	if got := o.gh.Reads(); !slices.Equal(got, want) {
 		o.Errorf("%s: read %v, want %v", when, got, want)
 	}
 }
@@ -390,7 +183,7 @@ func (o *outage) wantReads(when string, want ...int) {
 // copyOf starts a copy of PullCue, with the real passes.
 func (o *outage) copyOf() *Looker {
 	log := slog.New(slog.NewTextHandler(o.logged, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	return NewLooker(LookerDeps{Records: o.db, GitHub: o.gh, Passes: o.passes(), Now: o.now, Log: log})
+	return NewLooker(LookerDeps{Records: o.db, GitHub: o.gh, Passes: o.passes(), Allowances: poll.NewAllowances(), Now: o.now, Log: log})
 }
 
 func (o *outage) passes() *pass.Runner {
@@ -418,32 +211,11 @@ func (o *outage) run(k *Looker) {
 	}
 }
 
-func open(number int) githubapp.PullRequest {
-	return githubapp.PullRequest{Number: number, Title: "Add a thing", URL: "https://github.com/acme/r/pull/1", State: githubapp.PROpen,
-		Author: githubapp.Account{ID: author, Login: "octocat", Type: "User"}, BaseBranch: "main", HeadSHA: "aaa", ReadyAt: at(-600),
-		ReviewDecision: githubapp.ReviewRequired, Labels: []string{}, Checks: []githubapp.Check{}}
-}
-
-func failing(pr githubapp.PullRequest) githubapp.PullRequest {
-	pr.Checks = []githubapp.Check{{Name: "required", Result: "FAILURE", Required: true}}
-	return pr
-}
-
-func closed(pr githubapp.PullRequest, at time.Time) githubapp.PullRequest {
-	pr.State, pr.ClosedAt = githubapp.PRClosed, at
-	return pr
-}
-
-func merged(pr githubapp.PullRequest, at time.Time) githubapp.PullRequest {
-	pr.State, pr.ClosedAt, pr.MergedAt, pr.MergeSHA = githubapp.PRMerged, at, at, mergeSHA
-	return pr
-}
-
 // subscribe has the author told about a repository, and a channel sent its pull
 // requests that need a review.
 func (o *outage) subscribe(repo int64) {
 	o.Helper()
-	name := o.gh.repos[repo].name
+	name := o.gh.Repos[repo].Name
 	if _, err := o.db.CreatePersonRepo(ctx, records.PersonRepo{Person: author, Repository: records.RepositoryID(repo), RepositoryName: name,
 		State: records.RepoOn, Filters: settings.DefaultFilters(), ChangedAt: t0}); err != nil {
 		o.Fatal(err)
@@ -454,25 +226,17 @@ func (o *outage) subscribe(repo int64) {
 	}
 }
 
-// errBad is a failure of the work of one pull request.
-var errBad = errors.New("GitHub GraphQL: something went wrong")
-
-// refusedLimit is GitHub's refusal of a call for a rate limit that holds until a time.
-func refusedLimit(until time.Time) error {
-	return fmt.Errorf("reading: %w", &githubapp.Error{Method: "GET", Path: "/x", Status: 403, Message: "API rate limit exceeded", RateLimited: true, LimitedUntil: until})
-}
-
 func TestALookReadsWhatChanged(t *testing.T) {
 	inOutage(t, store.NewMemory(), func(o *outage) {
-		r := o.gh.repo(100)
+		r := o.gh.Repo(100)
 		o.subscribe(100)
-		r.put(at(-61), failing(open(1)))
-		r.put(at(-60), failing(open(2))) // The mark, which is read.
-		r.put(at(-30), failing(open(3)))
-		r.put(at(20), failing(open(4)))
-		r.put(at(25), closed(open(5), at(-61)))
-		r.put(at(26), closed(open(6), at(-59)))
-		r.put(at(27), merged(open(7), at(10)))
+		r.Put(at(-61), failing(open(1)))
+		r.Put(at(-60), failing(open(2))) // The mark, which is read.
+		r.Put(at(-30), failing(open(3)))
+		r.Put(at(20), failing(open(4)))
+		r.Put(at(25), closed(open(5), at(-61)))
+		r.Put(at(26), closed(open(6), at(-59)))
+		r.Put(at(27), merged(open(7), at(10)))
 		o.until(at(30))
 		o.missed(7, 100, at(0), at(28))
 		k := o.copyOf()
@@ -493,7 +257,7 @@ func TestALookReadsWhatChanged(t *testing.T) {
 
 		// Nothing is left to look at.
 		o.run(k)
-		if got := o.gh.made(); len(got) != 0 {
+		if got := o.gh.Made(); len(got) != 0 {
 			t.Errorf("a later run made the calls %q", got)
 		}
 	})
@@ -502,7 +266,7 @@ func TestALookReadsWhatChanged(t *testing.T) {
 // A look begins no sooner than a minute after the newest missed webhook.
 func TestALookWaitsForTheMinute(t *testing.T) {
 	inOutage(t, store.NewMemory(), func(o *outage) {
-		o.gh.repo(100).put(at(1), open(1))
+		o.gh.Repo(100).Put(at(1), open(1))
 		o.missed(7, 100, at(0))
 		k := o.copyOf()
 		o.until(at(1))
@@ -517,11 +281,11 @@ func TestALookWaitsForTheMinute(t *testing.T) {
 // PullCue has no record of the pull requests, which no webhook would have shown it.
 func TestALookFindsPullRequestsNeverSeen(t *testing.T) {
 	inOutage(t, store.NewMemory(), func(o *outage) {
-		r := o.gh.repo(100)
+		r := o.gh.Repo(100)
 		o.subscribe(100)
-		r.put(at(5), failing(open(1)))
-		r.put(at(6), closed(failing(open(2)), at(-20)))
-		r.put(at(7), merged(failing(open(3)), at(-20)))
+		r.Put(at(5), failing(open(1)))
+		r.Put(at(6), closed(failing(open(2)), at(-20)))
+		r.Put(at(7), merged(failing(open(3)), at(-20)))
 		o.until(at(30))
 		o.missed(7, 100, at(0))
 		o.run(o.copyOf())
@@ -536,24 +300,6 @@ func TestALookFindsPullRequestsNeverSeen(t *testing.T) {
 			}
 		}
 	})
-}
-
-// many opens n pull requests, numbered in the order of their updates, which are step
-// apart from a time on.
-func (r *fakeRepo) many(n int, from time.Time, step time.Duration) {
-	for i := range n {
-		r.put(from.Add(time.Duration(i)*step), open(i+1))
-	}
-}
-
-// failOn fails the reads of some pull requests.
-func (f *fakeGitHub) failOn(prs ...int) {
-	f.before = func(op string, _ int64, n int) error {
-		if op == "read" && slices.Contains(prs, n) {
-			return errBad
-		}
-		return nil
-	}
 }
 
 func TestTheMarkOfALook(t *testing.T) {
@@ -579,14 +325,14 @@ func TestTheMarkOfALook(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			inOutage(t, store.NewMemory(), func(o *outage) {
-				r := o.gh.repo(100)
-				r.many(tt.n, tt.from, tt.step)
-				o.gh.failOn(tt.fail...)
+				r := o.gh.Repo(100)
+				r.Many(tt.n, tt.from, tt.step)
+				o.gh.FailOn(tt.fail...)
 				o.until(at(30))
 				o.missed(7, 100, at(0))
 				k := o.copyOf()
 				o.run(k)
-				if got := len(o.gh.reads()); got != tt.reads {
+				if got := len(o.gh.Reads()); got != tt.reads {
 					t.Errorf("read %d, want %d", got, tt.reads)
 				}
 				l := o.waiting(100)
@@ -598,11 +344,11 @@ func TestTheMarkOfALook(t *testing.T) {
 				}
 
 				// The next look goes on from the mark, and reads the rest.
-				o.gh.before = nil
+				o.gh.Before = nil
 				o.until(at(31))
 				o.run(k)
 				o.wantLooked(100)
-				read := o.gh.reads()
+				read := o.gh.Reads()
 				for n := slices.Min(tt.fail); n <= tt.n; n++ {
 					if !slices.Contains(read, n) {
 						t.Errorf("the next look did not read %d", n)
@@ -615,8 +361,8 @@ func TestTheMarkOfALook(t *testing.T) {
 
 func TestAFailedLookIsLogged(t *testing.T) {
 	inOutage(t, store.NewMemory(), func(o *outage) {
-		o.gh.repo(100).many(9, at(0), time.Second)
-		o.gh.failOn(4, 6)
+		o.gh.Repo(100).Many(9, at(0), time.Second)
+		o.gh.FailOn(4, 6)
 		o.until(at(30))
 		o.missed(7, 100, at(0))
 		k := o.copyOf()
@@ -627,7 +373,7 @@ func TestAFailedLookIsLogged(t *testing.T) {
 
 		// A failure before the repository's name is known names it by its ID.
 		o.logged.Reset()
-		o.gh.before = func(string, int64, int) error { return errBad }
+		o.gh.Before = func(string, int64, int) error { return errBad }
 		o.until(at(31))
 		o.run(k)
 		o.wantLines("WARN", failed+`repository_id=100 since=2026-12-17T10:00:02.000Z pull_requests=0 next_in=2m0s err="GitHub GraphQL: something went wrong"`)
@@ -647,17 +393,17 @@ func (o *outage) everyMinute(k *Looker, end time.Time) {
 // then ends.
 func TestPullRequestsThatAlwaysFail(t *testing.T) {
 	inOutage(t, store.NewMemory(), func(o *outage) {
-		r := o.gh.repo(100)
-		r.many(20, at(0), 0)
+		r := o.gh.Repo(100)
+		r.Many(20, at(0), 0)
 		// They were updated at nearly the same time, and the others are read each time.
 		for n := range 20 {
-			r.updated[n+1] = at(0).Add(time.Duration(n) * time.Millisecond)
+			r.Updated[n+1] = at(0).Add(time.Duration(n) * time.Millisecond)
 		}
 		tries := map[int][]time.Time{}
-		o.gh.before = func(op string, _ int64, n int) error {
+		o.gh.Before = func(op string, _ int64, n int) error {
 			if op == "read" && (n == 5 || n == 6) {
-				o.gh.mu.Lock()
-				defer o.gh.mu.Unlock()
+				o.gh.Mu.Lock()
+				defer o.gh.Mu.Unlock()
 				tries[n] = append(tries[n], o.now())
 				return errBad
 			}
@@ -698,8 +444,8 @@ func TestPullRequestsThatAlwaysFail(t *testing.T) {
 // for that, so none is left out.
 func TestAnOutageOfReads(t *testing.T) {
 	inOutage(t, store.NewMemory(), func(o *outage) {
-		o.gh.repo(100).many(40, at(0), time.Second)
-		o.gh.before = func(op string, _ int64, _ int) error {
+		o.gh.Repo(100).Many(40, at(0), time.Second)
+		o.gh.Before = func(op string, _ int64, _ int) error {
 			if op == "read" {
 				return errBad
 			}
@@ -712,12 +458,12 @@ func TestAnOutageOfReads(t *testing.T) {
 		if l := o.waiting(100); len(l.LeftOut) != 0 || l.PRFails != 0 || l.Fails < 10 {
 			t.Errorf("the record is %+v, want the failures of the look and none of a pull request", l)
 		}
-		o.gh.before = nil
-		o.gh.made()
+		o.gh.Before = nil
+		o.gh.Made()
 		o.until(at(30 + 4*60))
 		o.run(k)
 		o.wantLooked(100)
-		if got := len(o.gh.reads()); got != 40 {
+		if got := len(o.gh.Reads()); got != 40 {
 			t.Errorf("read %d after the outage, want all 40", got)
 		}
 		o.wantLines("ERROR")
@@ -728,18 +474,18 @@ func TestAnOutageOfReads(t *testing.T) {
 // that, and is once the others are read again.
 func TestALastTryInAnOutageOfReads(t *testing.T) {
 	inOutage(t, store.NewMemory(), func(o *outage) {
-		o.gh.repo(100).many(9, at(0), time.Second)
-		o.gh.failOn(1)
+		o.gh.Repo(100).Many(9, at(0), time.Second)
+		o.gh.FailOn(1)
 		o.until(at(30))
 		o.missed(7, 100, at(0))
 		k := o.copyOf()
 		o.everyMinute(k, at(40))
-		o.gh.failOn(1, 2, 3, 4, 5, 6, 7, 8, 9)
+		o.gh.FailOn(1, 2, 3, 4, 5, 6, 7, 8, 9)
 		o.everyMinute(k, at(100))
 		if l := o.waiting(100); l.PRFails != 4 || l.Fails < 5 || len(l.LeftOut) != 0 {
 			t.Errorf("the record is %+v, want the 4 failures from before the outage", l)
 		}
-		o.gh.failOn(1)
+		o.gh.FailOn(1)
 		o.everyMinute(k, at(120))
 		o.wantLooked(100)
 		if got := o.logged.lines("ERROR"); len(got) != 1 || !strings.Contains(got[0], "is left out") {
@@ -752,8 +498,8 @@ func TestALastTryInAnOutageOfReads(t *testing.T) {
 // nothing says that it is to blame, and the log names it all the same.
 func TestTheOnlyPullRequestAlwaysFails(t *testing.T) {
 	inOutage(t, store.NewMemory(), func(o *outage) {
-		o.gh.repo(100).many(1, at(0), 0)
-		o.gh.failOn(1)
+		o.gh.Repo(100).Many(1, at(0), 0)
+		o.gh.FailOn(1)
 		o.until(at(30))
 		o.missed(7, 100, at(0))
 		o.everyMinute(o.copyOf(), at(2*24*60))
@@ -793,20 +539,20 @@ func TestTheSecondList(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			inOutage(t, store.NewMemory(), func(o *outage) {
-				r := o.gh.repo(100)
-				r.many(prs, at(0), time.Second)
+				r := o.gh.Repo(100)
+				r.Many(prs, at(0), time.Second)
 				lists := 0
-				o.gh.before = func(op string, _ int64, n int) error {
-					o.gh.mu.Lock()
+				o.gh.Before = func(op string, _ int64, n int) error {
+					o.gh.Mu.Lock()
 					if op == "list" {
 						lists++
 					}
 					if lists == 2 && op == "list" {
 						// It has changed since the first list, so the second has it.
-						r.updated[prs] = at(30)
+						r.Updated[prs] = at(30)
 					}
 					second := lists == 2 && op == "read"
-					o.gh.mu.Unlock()
+					o.gh.Mu.Unlock()
 					if second && n == prs {
 						return tt.during(o)
 					}
@@ -823,7 +569,7 @@ func TestTheSecondList(t *testing.T) {
 				if len(lines) != 1 || !strings.Contains(lines[0], tt.line) || !strings.Contains(lines[0], fmt.Sprintf("pull_requests=%d", prs)) {
 					t.Errorf("logged %q, want one line with %q", lines, tt.line)
 				}
-				o.gh.before = nil
+				o.gh.Before = nil
 				o.until(at(51))
 				o.run(k)
 				o.wantLooked(100)
@@ -836,8 +582,8 @@ func TestTheSecondList(t *testing.T) {
 // a pull request that is alone in its hundred counts against it.
 func TestAFailureAloneInItsHundred(t *testing.T) {
 	inOutage(t, store.NewMemory(), func(o *outage) {
-		o.gh.repo(100).many(101, at(0), time.Second)
-		o.gh.failOn(101)
+		o.gh.Repo(100).Many(101, at(0), time.Second)
+		o.gh.FailOn(101)
 		o.until(at(30))
 		o.missed(7, 100, at(0))
 		o.run(o.copyOf())
@@ -868,15 +614,15 @@ func TestAPullRequestThatMovesInTheList(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			inOutage(t, store.NewMemory(), func(o *outage) {
-				r := o.gh.repo(100)
-				r.many(tt.n, tt.from, time.Second)
+				r := o.gh.Repo(100)
+				r.Many(tt.n, tt.from, time.Second)
 				moved := false
-				o.gh.before = func(op string, _ int64, _ int) error {
+				o.gh.Before = func(op string, _ int64, _ int) error {
 					if op == "page" && tt.moves != 0 && !moved {
 						moved = true
-						o.gh.mu.Lock()
-						defer o.gh.mu.Unlock()
-						r.updated[tt.moves] = at(30)
+						o.gh.Mu.Lock()
+						defer o.gh.Mu.Unlock()
+						r.Updated[tt.moves] = at(30)
 					}
 					return nil
 				}
@@ -885,10 +631,10 @@ func TestAPullRequestThatMovesInTheList(t *testing.T) {
 				o.run(o.copyOf())
 				o.wantLooked(100)
 				want := []time.Time{at(-60), at(25)}[:tt.lists]
-				if got := o.gh.lists; !slices.EqualFunc(got, want, time.Time.Equal) {
+				if got := o.gh.Lists; !slices.EqualFunc(got, want, time.Time.Equal) {
 					t.Errorf("listed back to %v, want %v", got, want)
 				}
-				reads := o.gh.reads()
+				reads := o.gh.Reads()
 				if len(reads) != tt.reads || tt.moves != 0 && !slices.Contains(reads, tt.moves) {
 					t.Errorf("read %v, want %d, with #%d", reads, tt.reads, tt.moves)
 				}
@@ -904,9 +650,9 @@ func TestAPullRequestThatMovesInTheList(t *testing.T) {
 // failure in a row.
 func TestALookThatAlwaysFails(t *testing.T) {
 	inOutage(t, store.NewMemory(), func(o *outage) {
-		o.gh.repo(100)
+		o.gh.Repo(100)
 		var tries []time.Time
-		o.gh.before = func(op string, installation int64, _ int) error {
+		o.gh.Before = func(op string, installation int64, _ int) error {
 			if op != "list" {
 				return nil
 			}
@@ -942,11 +688,11 @@ func TestALookThatAlwaysFails(t *testing.T) {
 // The count starts again when the mark moves, so a look that gets on is not given up.
 func TestALookThatGetsOnIsNotGivenUp(t *testing.T) {
 	inOutage(t, store.NewMemory(), func(o *outage) {
-		r := o.gh.repo(100)
-		r.many(130, at(0), time.Second)
+		r := o.gh.Repo(100)
+		r.Many(130, at(0), time.Second)
 		// Each look fails at the pull request after the one before it failed at.
 		next := 1
-		o.gh.before = func(op string, _ int64, n int) error {
+		o.gh.Before = func(op string, _ int64, n int) error {
 			switch {
 			case op == "repository":
 				next++
@@ -968,18 +714,18 @@ func TestALookThatGetsOnIsNotGivenUp(t *testing.T) {
 // allows, and is not looked at.
 func TestAnOldRecordIsGivenUp(t *testing.T) {
 	inOutage(t, store.NewMemory(), func(o *outage) {
-		o.gh.repo(100).put(at(0), open(1))
+		o.gh.Repo(100).Put(at(0), open(1))
 		o.until(at(10))
 		o.missed(7, 100, at(0))
 		k := o.copyOf()
-		k.ObserveLimit(githubapp.Limit{Installation: 7, Resource: "core", Remaining: 0, Total: 5000, Reset: at(100 * 24 * 60)})
+		k.allowances.Observe(githubapp.Limit{Installation: 7, Resource: "core", Remaining: 0, Total: 5000, Reset: at(100 * 24 * 60)})
 		o.until(at(10 + 4*24*60))
 		o.run(k)
 		o.waiting(100)
 		o.until(at(11 + 4*24*60))
 		o.run(k)
 		o.wantLooked(100)
-		if got := o.gh.made(); len(got) != 0 {
+		if got := o.gh.Made(); len(got) != 0 {
 			t.Errorf("calls %q, want none", got)
 		}
 		o.wantLines("ERROR", `msg="the look at a repository is given up after 4 days, so what changed there may not have been told" installation=7 repository_id=100 since=2026-12-17T09:00:00.000Z`)
@@ -1002,11 +748,11 @@ func TestAnAdditionDuringALook(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			inOutage(t, store.NewMemory(), func(o *outage) {
-				r := o.gh.repo(100)
-				r.many(tt.n, at(0), time.Second)
+				r := o.gh.Repo(100)
+				r.Many(tt.n, at(0), time.Second)
 				o.until(at(30))
 				o.missed(7, 100, at(0))
-				o.gh.before = func(op string, _ int64, n int) error {
+				o.gh.Before = func(op string, _ int64, n int) error {
 					if (op == "read" || op == "list") && n == tt.at {
 						// A check has finished on a pull request that this look has read.
 						o.missed(7, 100, at(20))
@@ -1015,7 +761,7 @@ func TestAnAdditionDuringALook(t *testing.T) {
 				}
 				k := o.copyOf()
 				o.run(k)
-				if got := len(o.gh.reads()); got != tt.reads {
+				if got := len(o.gh.Reads()); got != tt.reads {
 					t.Errorf("read %d, want %d", got, tt.reads)
 				}
 				if l := o.waiting(100); !l.NewestMissed.Equal(at(20)) || l.Mark.After(at(-40)) || l.Fails != 0 {
@@ -1025,9 +771,9 @@ func TestAnAdditionDuringALook(t *testing.T) {
 					t.Errorf("INFO lines %q", got)
 				}
 
-				o.gh.before = nil
+				o.gh.Before = nil
 				o.run(k)
-				if got := len(o.gh.reads()); got != tt.n {
+				if got := len(o.gh.Reads()); got != tt.n {
 					t.Errorf("the next look read %d, want all %d again", got, tt.n)
 				}
 				o.wantLooked(100)
@@ -1040,11 +786,11 @@ func TestAnAdditionDuringALook(t *testing.T) {
 // time a check does not move. The look that goes on tells of the check.
 func TestALookGoesBackForACheck(t *testing.T) {
 	inOutage(t, store.NewMemory(), func(o *outage) {
-		r := o.gh.repo(100)
+		r := o.gh.Repo(100)
 		o.subscribe(100)
-		r.put(at(0), open(1))
-		r.put(at(10), open(2))
-		o.gh.failOn(2)
+		r.Put(at(0), open(1))
+		r.Put(at(10), open(2))
+		o.gh.FailOn(2)
 		o.until(at(30))
 		o.missed(7, 100, at(0))
 		k := o.copyOf()
@@ -1052,12 +798,12 @@ func TestALookGoesBackForACheck(t *testing.T) {
 		if l := o.waiting(100); !l.Mark.Equal(at(0)) {
 			t.Fatalf("the mark is %v, want it past the first", l.Mark)
 		}
-		r.updated[1] = at(-1) // It is before the mark, and stays there.
-		r.prs[1] = failing(r.prs[1])
-		o.gh.before = nil
+		r.Updated[1] = at(-1) // It is before the mark, and stays there.
+		r.PRs[1] = failing(r.PRs[1])
+		o.gh.Before = nil
 		o.until(at(32))
 		o.missed(7, 100, at(29))
-		o.gh.made()
+		o.gh.Made()
 		o.run(k)
 		o.wantReads("the next look", 1, 2)
 		if got := o.entries(); !slices.Contains(got, "U42 checks_failed #1 10:00") {
@@ -1081,7 +827,7 @@ func TestWhatEndsALook(t *testing.T) {
 	)
 	for _, tt := range []struct {
 		name  string
-		setup func(*outage, *fakeRepo)
+		setup func(*outage, *githubtest.Repo)
 		// op is the call that err answers.
 		op  string
 		err error
@@ -1092,26 +838,26 @@ func TestWhatEndsALook(t *testing.T) {
 		fails  int
 		line   string
 	}{
-		{name: "the repository is gone", setup: func(o *outage, _ *fakeRepo) { delete(o.gh.repos, 100) }, looked: true,
+		{name: "the repository is gone", setup: func(o *outage, _ *githubtest.Repo) { delete(o.gh.Repos, 100) }, looked: true,
 			line: gone},
-		{name: "the repository goes after the installation has read it", setup: func(o *outage, _ *fakeRepo) {
-			o.gh.before = func(op string, _ int64, _ int) error {
+		{name: "the repository goes after the installation has read it", setup: func(o *outage, _ *githubtest.Repo) {
+			o.gh.Before = func(op string, _ int64, _ int) error {
 				if op == "installation" {
-					delete(o.gh.repos, 100)
+					delete(o.gh.Repos, 100)
 				}
 				return nil
 			}
 		}, looked: true, line: taken},
 		// The installation can still read it, if it is public.
-		{name: "taken out of the installation", setup: func(o *outage, _ *fakeRepo) { o.gh.covers[100] = 0 }, looked: true, line: taken},
-		{name: "in another installation", setup: func(o *outage, _ *fakeRepo) { o.gh.covers[100] = 8 }, looked: true, line: taken},
+		{name: "taken out of the installation", setup: func(o *outage, _ *githubtest.Repo) { o.gh.Covers[100] = 0 }, looked: true, line: taken},
+		{name: "in another installation", setup: func(o *outage, _ *githubtest.Repo) { o.gh.Covers[100] = 8 }, looked: true, line: taken},
 		{name: "uninstalled", op: "repository", err: uninstalled, looked: true,
 			line: notSeen + `repository_id=100 reason="the GitHub App is not installed there any more"`},
 		{name: "uninstalled during the look", op: "read", err: uninstalled, looked: true,
 			line: notSeen + `repository=acme/r100 repository_id=100 reason="the GitHub App is not installed there any more"`},
 
 		// The app may be told that there is no installation.
-		{name: "suspended", setup: func(o *outage, _ *fakeRepo) { o.gh.covers[100] = 0 }, op: "repository", err: frozen, retry: at(45), line: "because the GitHub App is suspended there"},
+		{name: "suspended", setup: func(o *outage, _ *githubtest.Repo) { o.gh.Covers[100] = 0 }, op: "repository", err: frozen, retry: at(45), line: "because the GitHub App is suspended there"},
 		{name: "suspended during the look", op: "read", err: frozen, retry: at(45), line: "because the GitHub App is suspended there"},
 		{name: "a rate limit on the installation of the repository", op: "installation", err: refusedLimit(at(50)), line: "because GitHub's rate limit is reached\" installation=7 repository=acme/r100 repository_id=100"},
 		{name: "a rate limit on the repository", op: "repository", err: refusedLimit(at(50)), line: "because GitHub's rate limit is reached\"" + attrs},
@@ -1122,19 +868,19 @@ func TestWhatEndsALook(t *testing.T) {
 			retry: at(31), fails: 1, line: "failed; trying again later"},
 		{name: "which installation covers it is not known", op: "installation", err: errBad, retry: at(31), fails: 1, line: "failed; trying again later"},
 		// The next look finds the repository by its ID again.
-		{name: "renamed before the list", op: "list", setup: func(o *outage, r *fakeRepo) {
-			o.gh.before = func(op string, _ int64, _ int) error {
+		{name: "renamed before the list", op: "list", setup: func(o *outage, r *githubtest.Repo) {
+			o.gh.Before = func(op string, _ int64, _ int) error {
 				if op == "list" {
-					r.name = "acme/new"
+					r.Name = "acme/new"
 				}
 				return nil
 			}
 		}, retry: at(31), fails: 1, line: "GitHub has no repository acme/r100, which it has just named"},
-		{name: "another repository has the name", setup: func(o *outage, r *fakeRepo) {
-			o.gh.before = func(op string, _ int64, _ int) error {
+		{name: "another repository has the name", setup: func(o *outage, r *githubtest.Repo) {
+			o.gh.Before = func(op string, _ int64, _ int) error {
 				if op == "list" {
-					r.name = "acme/new"
-					o.gh.repos[200].name = "acme/r100"
+					r.Name = "acme/new"
+					o.gh.Repos[200].Name = "acme/r100"
 				}
 				return nil
 			}
@@ -1142,14 +888,14 @@ func TestWhatEndsALook(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			inOutage(t, store.NewMemory(), func(o *outage) {
-				r := o.gh.repo(100)
-				r.many(9, at(0), time.Second)
-				o.gh.repo(200)
+				r := o.gh.Repo(100)
+				r.Many(9, at(0), time.Second)
+				o.gh.Repo(200)
 				if tt.setup != nil {
 					tt.setup(o, r)
 				}
 				if tt.err != nil {
-					o.gh.before = func(op string, _ int64, _ int) error {
+					o.gh.Before = func(op string, _ int64, _ int) error {
 						if op == tt.op {
 							return tt.err
 						}
@@ -1162,7 +908,7 @@ func TestWhatEndsALook(t *testing.T) {
 				o.run(k)
 				if tt.op == "read" {
 					// Those that were in hand at once, and no more.
-					if got := len(o.gh.reads()); got > atOnce {
+					if got := len(o.gh.Reads()); got > poll.AtOnce {
 						t.Errorf("%d pull requests were read after the refusal, want no more", got)
 					}
 				}
@@ -1178,12 +924,12 @@ func TestWhatEndsALook(t *testing.T) {
 				o.wantLines("ERROR")
 
 				// All is well later on.
-				o.gh.before, o.gh.covers[100] = nil, 7
-				o.gh.made()
+				o.gh.Before, o.gh.Covers[100] = nil, 7
+				o.gh.Made()
 				o.until(at(51))
 				o.run(k)
 				o.wantLooked(100)
-				if got := len(o.gh.reads()); !tt.looked && got != 9 {
+				if got := len(o.gh.Reads()); !tt.looked && got != 9 {
 					t.Errorf("read %d afterwards, want all 9", got)
 				}
 			})
@@ -1196,14 +942,14 @@ func TestWhatEndsALook(t *testing.T) {
 func TestARateLimitStopsTheInstallation(t *testing.T) {
 	inOutage(t, store.NewMemory(), func(o *outage) {
 		for _, id := range []int64{100, 101, 102} {
-			o.gh.repo(id).many(3, at(0), time.Second)
+			o.gh.Repo(id).Many(3, at(0), time.Second)
 		}
 		o.until(at(30))
 		o.missed(7, 100, at(0))
 		o.missed(7, 101, at(0))
 		o.missed(8, 102, at(0))
 		limited := true
-		o.gh.before = func(op string, installation int64, _ int) error {
+		o.gh.Before = func(op string, installation int64, _ int) error {
 			if limited && op == "list" && installation == 7 {
 				return &githubapp.GraphQLError{Errors: []githubapp.GraphQLMessage{{Type: "RATE_LIMITED"}}, LimitedUntil: at(40)}
 			}
@@ -1211,19 +957,19 @@ func TestARateLimitStopsTheInstallation(t *testing.T) {
 		}
 		k := o.copyOf()
 		o.run(k)
-		if got, want := o.gh.made(), []string{"repository", "installation", "list", "repository", "installation", "list"}; !slices.Equal(got[:len(want)], want) || len(got) != len(want)+3 {
+		if got, want := o.gh.Made(), []string{"repository", "installation", "list", "repository", "installation", "list"}; !slices.Equal(got[:len(want)], want) || len(got) != len(want)+3 {
 			t.Errorf("calls %q, want one look to meet the limit and the other installation's to be made", got)
 		}
 		o.wantLooked(102)
 		o.until(at(40).Add(-time.Second))
 		o.run(k)
-		if got := o.gh.made(); len(got) != 0 {
+		if got := o.gh.Made(); len(got) != 0 {
 			t.Errorf("calls %q before the limit's end", got)
 		}
 
 		// Refused again at once, it waits longer than GitHub says.
 		o.until(at(40))
-		o.gh.before = func(op string, _ int64, _ int) error {
+		o.gh.Before = func(op string, _ int64, _ int) error {
 			if op == "repository" {
 				return refusedLimit(at(41))
 			}
@@ -1231,10 +977,10 @@ func TestARateLimitStopsTheInstallation(t *testing.T) {
 		}
 		o.run(k)
 		o.until(at(41))
-		o.gh.before = nil
-		o.gh.made()
+		o.gh.Before = nil
+		o.gh.Made()
 		o.run(k)
-		if got := o.gh.made(); len(got) != 0 {
+		if got := o.gh.Made(); len(got) != 0 {
 			t.Errorf("calls %q a minute after the second refusal, want it to wait for two", got)
 		}
 		o.until(at(42))
@@ -1247,8 +993,8 @@ func TestARateLimitStopsTheInstallation(t *testing.T) {
 // log says until when the installation waits, and why.
 func TestAFailureBesideARateLimit(t *testing.T) {
 	inOutage(t, store.NewMemory(), func(o *outage) {
-		o.gh.repo(100).many(3, at(0), time.Second)
-		o.gh.before = func(op string, _ int64, n int) error {
+		o.gh.Repo(100).Many(3, at(0), time.Second)
+		o.gh.Before = func(op string, _ int64, n int) error {
 			switch {
 			case op == "read" && n == 2:
 				return errBad
@@ -1275,9 +1021,9 @@ func TestAFailureBesideARateLimit(t *testing.T) {
 // A suspended installation is tried every 15 minutes, and logged when that begins.
 func TestASuspensionIsLoggedOnce(t *testing.T) {
 	inOutage(t, store.NewMemory(), func(o *outage) {
-		o.gh.repo(100).many(9, at(0), time.Second)
+		o.gh.Repo(100).Many(9, at(0), time.Second)
 		tries, on := 0, "read"
-		o.gh.before = func(op string, _ int64, _ int) error {
+		o.gh.Before = func(op string, _ int64, _ int) error {
 			if op == "repository" {
 				tries++
 			}
@@ -1331,11 +1077,11 @@ func TestWhenARefusalIsTheFirstAgain(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			inOutage(t, store.NewMemory(), func(o *outage) {
-				o.gh.repo(100).many(tt.prs, at(0), time.Second)
+				o.gh.Repo(100).Many(tt.prs, at(0), time.Second)
 				o.until(at(30))
 				o.missed(7, 100, at(0))
 				refuse := func(op string, pr int) {
-					o.gh.before = func(this string, _ int64, n int) error {
+					o.gh.Before = func(this string, _ int64, n int) error {
 						if this == op && n == pr {
 							return refusedLimit(o.now())
 						}
@@ -1354,7 +1100,7 @@ func TestWhenARefusalIsTheFirstAgain(t *testing.T) {
 					refuse("list", 0)
 					o.run(k)
 				}
-				checkWaits(t, k.allowances, 7, o.now(), refused, at(31).Add(tt.wait))
+				checkRefused(t, k.allowances, o.now(), at(31).Add(tt.wait))
 			})
 		})
 	}
@@ -1364,9 +1110,9 @@ func TestWhenARefusalIsTheFirstAgain(t *testing.T) {
 // has gone through does not make the next refusal the first.
 func TestARefusalBesideASlowRead(t *testing.T) {
 	inOutage(t, store.NewMemory(), func(o *outage) {
-		o.gh.repo(100).many(2, at(0), time.Second)
+		o.gh.Repo(100).Many(2, at(0), time.Second)
 		slow := true
-		o.gh.before = func(op string, _ int64, n int) error {
+		o.gh.Before = func(op string, _ int64, n int) error {
 			switch {
 			case op == "read" && n == 1 && slow:
 				time.Sleep(90 * time.Second)
@@ -1382,7 +1128,7 @@ func TestARefusalBesideASlowRead(t *testing.T) {
 		slow = false
 		o.until(at(33))
 		o.run(k)
-		checkWaits(t, k.allowances, 7, o.now(), refused, at(35))
+		checkRefused(t, k.allowances, o.now(), at(35))
 	})
 }
 
@@ -1390,8 +1136,8 @@ func TestARefusalBesideASlowRead(t *testing.T) {
 // the rest takes.
 func TestTheMarkOfASlowList(t *testing.T) {
 	inOutage(t, store.NewMemory(), func(o *outage) {
-		o.gh.repo(100).many(150, at(27), time.Second)
-		o.gh.before = func(op string, _ int64, n int) error {
+		o.gh.Repo(100).Many(150, at(27), time.Second)
+		o.gh.Before = func(op string, _ int64, n int) error {
 			if op == "list" {
 				time.Sleep(10 * time.Minute)
 			}
@@ -1412,8 +1158,8 @@ func TestTheMarkOfASlowList(t *testing.T) {
 // A stop during what would be the last try of a pull request does not leave it out.
 func TestAStopIsNotAPullRequestsFailure(t *testing.T) {
 	inOutage(t, store.NewMemory(), func(o *outage) {
-		o.gh.repo(100).many(2, at(0), time.Second)
-		o.gh.failOn(1)
+		o.gh.Repo(100).Many(2, at(0), time.Second)
+		o.gh.FailOn(1)
 		o.until(at(30))
 		o.missed(7, 100, at(0))
 		k := o.copyOf()
@@ -1424,7 +1170,7 @@ func TestAStopIsNotAPullRequestsFailure(t *testing.T) {
 		}
 		o.until(at(50))
 		running, stop := context.WithCancel(ctx)
-		o.gh.before = func(op string, _ int64, n int) error {
+		o.gh.Before = func(op string, _ int64, n int) error {
 			if op != "read" {
 				return nil
 			}
@@ -1451,21 +1197,21 @@ func TestALookLeavesTheReserve(t *testing.T) {
 	for _, resource := range []string{"core", "graphql"} {
 		t.Run(resource, func(t *testing.T) {
 			inOutage(t, store.NewMemory(), func(o *outage) {
-				r := o.gh.repo(100)
-				r.many(300, at(0), time.Second)
-				o.gh.repo(101).many(3, at(0), time.Second)
+				r := o.gh.Repo(100)
+				r.Many(300, at(0), time.Second)
+				o.gh.Repo(101).Many(3, at(0), time.Second)
 				left := map[string]int{"core": 3000, "graphql": 3000}
 				left[resource] = 1140
 				k := o.copyOf()
 				var mu sync.Mutex
-				o.gh.before = func(op string, _ int64, _ int) error {
+				o.gh.Before = func(op string, _ int64, _ int) error {
 					mu.Lock()
 					defer mu.Unlock()
 					for _, which := range []string{"core", "graphql"} {
 						if op == "read" {
 							left[which]--
 						}
-						k.ObserveLimit(githubapp.Limit{Installation: 7, Resource: which, Remaining: left[which], Total: 5000, Reset: at(45)})
+						k.allowances.Observe(githubapp.Limit{Installation: 7, Resource: which, Remaining: left[which], Total: 5000, Reset: at(45)})
 					}
 					return nil
 				}
@@ -1473,10 +1219,10 @@ func TestALookLeavesTheReserve(t *testing.T) {
 				o.missed(7, 100, at(0))
 				o.missed(7, 101, at(0))
 				o.run(k)
-				done := o.gh.reads()
+				done := o.gh.Reads()
 				read := len(done)
 				// 141 calls bring it under a thousand, and those in hand are let finish.
-				if read < 141 || read >= 141+atOnce {
+				if read < 141 || read >= 141+poll.AtOnce {
 					t.Errorf("read %d, want it to stop at the reserve", read)
 				}
 				// One of those that were begun at once can be the first to stop.
@@ -1484,8 +1230,8 @@ func TestALookLeavesTheReserve(t *testing.T) {
 				for slices.Contains(done, last+1) {
 					last++
 				}
-				if l := o.waiting(100); !l.Mark.Equal(r.updated[last]) || l.Fails != 0 || !l.RetryAt.IsZero() {
-					t.Errorf("the record is %+v, want the mark at the last one before those not read, %v, and no failure", l, r.updated[last])
+				if l := o.waiting(100); !l.Mark.Equal(r.Updated[last]) || l.Fails != 0 || !l.RetryAt.IsZero() {
+					t.Errorf("the record is %+v, want the mark at the last one before those not read, %v, and no failure", l, r.Updated[last])
 				}
 				if got := o.waiting(101); !got.Mark.Equal(at(-60)) {
 					t.Errorf("the other repository was looked at: %+v", got)
@@ -1496,10 +1242,10 @@ func TestALookLeavesTheReserve(t *testing.T) {
 				o.wantReads("before the allowance starts again")
 
 				o.until(at(45))
-				o.gh.before = nil
+				o.gh.Before = nil
 				o.run(k)
 				o.wantLooked(100, 101)
-				if got := len(o.gh.reads()); got != 300-last+1+3 {
+				if got := len(o.gh.Reads()); got != 300-last+1+3 {
 					t.Errorf("read %d afterwards, want the rest, the one at the mark again and the other repository's", got)
 				}
 			})
@@ -1512,7 +1258,7 @@ func TestALookLeavesTheReserve(t *testing.T) {
 func TestTheOthersGetTheirTurn(t *testing.T) {
 	inOutage(t, store.NewMemory(), func(o *outage) {
 		for _, id := range []int64{100, 101, 102} {
-			o.gh.repo(id).many(1, at(0), 0)
+			o.gh.Repo(id).Many(1, at(0), 0)
 		}
 		o.until(at(29))
 		o.missed(7, 100, at(0)) // It has waited the longest.
@@ -1541,7 +1287,7 @@ func TestTheOthersGetTheirTurn(t *testing.T) {
 
 // named asks about each repository that is looked for.
 type named struct {
-	*fakeGitHub
+	*githubtest.GitHub
 	ask func(repo int64) error
 }
 
@@ -1549,19 +1295,19 @@ func (n named) RepositoryByID(ctx context.Context, installation, id int64) (gith
 	if err := n.ask(id); err != nil {
 		return githubapp.Repository{}, false, err
 	}
-	return n.fakeGitHub.RepositoryByID(ctx, installation, id)
+	return n.GitHub.RepositoryByID(ctx, installation, id)
 }
 
 func TestReadsAtOnceAndTheirLimit(t *testing.T) {
 	inOutage(t, store.NewMemory(), func(o *outage) {
-		o.gh.repo(100).many(12, at(0), time.Second)
-		o.gh.takes = 10 * time.Second
+		o.gh.Repo(100).Many(12, at(0), time.Second)
+		o.gh.Takes = 10 * time.Second
 		o.until(at(30))
 		o.missed(7, 100, at(0))
 		k := o.copyOf()
 		o.run(k)
-		if o.gh.most != 4 {
-			t.Errorf("%d pull requests were read at once, want 4", o.gh.most)
+		if o.gh.Most != 4 {
+			t.Errorf("%d pull requests were read at once, want 4", o.gh.Most)
 		}
 		if took := o.now().Sub(at(30)); took != 30*time.Second {
 			t.Errorf("12 reads of 10 seconds took %v, want 30 seconds", took)
@@ -1569,9 +1315,9 @@ func TestReadsAtOnceAndTheirLimit(t *testing.T) {
 		o.wantLooked(100)
 
 		// One that takes longer than a webhook may is cut off, and has failed.
-		o.gh.slow = map[int]time.Duration{1: time.Hour}
+		o.gh.Slow = map[int]time.Duration{1: time.Hour}
 		o.until(at(40))
-		o.gh.repo(101).many(2, at(35), time.Second)
+		o.gh.Repo(101).Many(2, at(35), time.Second)
 		o.missed(7, 101, at(35))
 		o.run(k)
 		if took := o.now().Sub(at(40)); took != 2*time.Minute {
@@ -1587,8 +1333,8 @@ func TestReadsAtOnceAndTheirLimit(t *testing.T) {
 // each start.
 func TestAPassThatPanics(t *testing.T) {
 	inOutage(t, store.NewMemory(), func(o *outage) {
-		o.gh.repo(100).many(3, at(0), time.Second)
-		o.gh.before = func(op string, _ int64, n int) error {
+		o.gh.Repo(100).Many(3, at(0), time.Second)
+		o.gh.Before = func(op string, _ int64, n int) error {
 			if op == "read" && n == 2 {
 				panic("no such thing")
 			}
@@ -1600,7 +1346,7 @@ func TestAPassThatPanics(t *testing.T) {
 		if l := o.waiting(100); l.FailedPR != 2 || !l.Mark.Equal(at(0)) {
 			t.Errorf("the record is %+v, want the failure and the mark before it", l)
 		}
-		if got := o.logged.lines("ERROR"); len(got) != 1 || !strings.Contains(got[0], `msg="a look at a pull request panicked"`) || !strings.Contains(got[0], "pr=2") {
+		if got := o.logged.lines("ERROR"); len(got) != 1 || !strings.Contains(got[0], `msg="the pass over a pull request panicked"`) || !strings.Contains(got[0], "pr=2") {
 			t.Errorf("ERROR lines %q", got)
 		}
 	})
@@ -1608,7 +1354,7 @@ func TestAPassThatPanics(t *testing.T) {
 
 func TestADamagedRecordIsLoggedOnce(t *testing.T) {
 	inOutage(t, store.NewMemory(), func(o *outage) {
-		o.gh.repo(100).many(1, at(0), 0)
+		o.gh.Repo(100).Many(1, at(0), 0)
 		if _, err := o.mem.Put(ctx, store.Record{Key: "looks/7/1", Value: []byte(`[]`)}); err != nil {
 			t.Fatal(err)
 		}
@@ -1678,7 +1424,7 @@ func (s *listed) lists(o *outage, k *Looker, end time.Time) int {
 func TestAnIdleLookerListsSeldom(t *testing.T) {
 	s := &listed{Store: store.NewMemory()}
 	inOutage(t, s, func(o *outage) {
-		o.gh.repo(100).many(1, at(0), 0)
+		o.gh.Repo(100).Many(1, at(0), 0)
 		o.until(at(30))
 		o.missed(7, 100, at(0))
 		k := o.copyOf()
@@ -1714,7 +1460,7 @@ func TestAnIdleLookerListsSeldom(t *testing.T) {
 func TestAWakeDuringAList(t *testing.T) {
 	s := &listed{Store: store.NewMemory()}
 	inOutage(t, s, func(o *outage) {
-		o.gh.repo(100).many(1, at(0), 0)
+		o.gh.Repo(100).Many(1, at(0), 0)
 		o.until(at(30))
 		k := o.copyOf()
 		s.after = func() {
@@ -1733,7 +1479,7 @@ func TestAWakeDuringAList(t *testing.T) {
 // another copy added within 15 minutes.
 func TestARecordOfAnotherCopy(t *testing.T) {
 	inOutage(t, store.NewMemory(), func(o *outage) {
-		o.gh.repo(100).many(1, at(0), 0)
+		o.gh.Repo(100).Many(1, at(0), 0)
 		o.until(at(30))
 		k := o.copyOf()
 		o.run(k)
@@ -1774,9 +1520,9 @@ func TestAWaitingRepositoryIsListedEachMinute(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := &listed{Store: store.NewMemory()}
 			inOutage(t, s, func(o *outage) {
-				o.gh.repo(100).many(1, at(0), 0)
+				o.gh.Repo(100).Many(1, at(0), 0)
 				if tt.before != nil {
-					o.gh.before = func(string, int64, int) error { return tt.before(o) }
+					o.gh.Before = func(string, int64, int) error { return tt.before(o) }
 				}
 				o.until(at(30))
 				o.missed(7, 100, tt.missed)
@@ -1810,7 +1556,7 @@ func TestAWaitingRepositoryIsListedEachMinute(t *testing.T) {
 func TestAFailedListIsNotIdle(t *testing.T) {
 	s := &listed{Store: store.NewMemory()}
 	inOutage(t, s, func(o *outage) {
-		o.gh.repo(100).many(1, at(0), 0)
+		o.gh.Repo(100).Many(1, at(0), 0)
 		o.until(at(30))
 		k := o.copyOf()
 		o.run(k)
@@ -1847,11 +1593,11 @@ func TestAStopAtEachPoint(t *testing.T) {
 	for point := 1; ; point++ {
 		stopped := false
 		inOutage(t, &stopping{Store: store.NewMemory()}, func(o *outage) {
-			r := o.gh.repo(100)
-			r.many(prs, at(0), time.Second)
+			r := o.gh.Repo(100)
+			r.Many(prs, at(0), time.Second)
 			// The last one has merged, and a workflow has failed since.
-			r.put(at(20), merged(open(prs), at(20)))
-			r.runs[mergeSHA] = []githubapp.WorkflowRunEvent{runOn(r, mergeSHA, "main", "failure", at(21))}
+			r.Put(at(20), merged(open(prs), at(20)))
+			r.Runs[mergeSHA] = []githubapp.WorkflowRunEvent{runOn(r, mergeSHA, "main", "failure", at(21))}
 			o.subscribe(100)
 			o.until(at(30))
 			o.missed(7, 100, at(0))
@@ -1867,7 +1613,7 @@ func TestAStopAtEachPoint(t *testing.T) {
 					stop()
 				}
 			}
-			o.gh.before = func(string, int64, int) error { reached(); return nil }
+			o.gh.Before = func(string, int64, int) error { reached(); return nil }
 			o.mem.(*stopping).before = func(key string) error {
 				if strings.HasPrefix(key, "looks/") {
 					reached()
@@ -1881,13 +1627,13 @@ func TestAStopAtEachPoint(t *testing.T) {
 				return
 			}
 			stops++
-			o.gh.before, o.mem.(*stopping).before = nil, nil
+			o.gh.Before, o.mem.(*stopping).before = nil, nil
 			if l, found := o.waits(100); found {
 				o.waiting(100)
 				if l.Fails != 0 || l.PRFails != 0 {
 					t.Errorf("stopped at point %d, which counts as a failure: %+v", point, l)
 				}
-				for n, updated := range r.updated {
+				for n, updated := range r.Updated {
 					_, seen, err := o.db.PR(ctx, records.PRRef{Installation: 7, Repository: 100, Number: n})
 					if err != nil {
 						t.Fatal(err)
@@ -1963,7 +1709,7 @@ func TestAStopWhileTheStoreIsStuck(t *testing.T) {
 		stopped := false
 		s := stuck{Store: store.NewMemory(), stopped: make(chan struct{})}
 		inOutage(t, &stopping{Store: s}, func(o *outage) {
-			o.gh.repo(100).many(prs, at(0), time.Second)
+			o.gh.Repo(100).Many(prs, at(0), time.Second)
 			o.until(at(30))
 			o.missed(7, 100, at(0))
 			running, stop := context.WithCancel(ctx)
@@ -1980,7 +1726,7 @@ func TestAStopWhileTheStoreIsStuck(t *testing.T) {
 					stop()
 				}
 			}
-			o.gh.before = func(string, int64, int) error { reached(); return nil }
+			o.gh.Before = func(string, int64, int) error { reached(); return nil }
 			o.mem.(*stopping).before = func(key string) error {
 				if strings.HasPrefix(key, "looks/") {
 					reached()
@@ -2016,10 +1762,10 @@ func TestTwoCopies(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			inOutage(t, open(t), func(o *outage) {
-				o.gh.takes = 2 * time.Second
+				o.gh.Takes = 2 * time.Second
 				var repos []int64
 				for id := int64(100); id < 110; id++ {
-					o.gh.repo(id).many(8, at(0), time.Second)
+					o.gh.Repo(id).Many(8, at(0), time.Second)
 					repos = append(repos, id)
 				}
 				o.until(at(30))
@@ -2032,7 +1778,7 @@ func TestTwoCopies(t *testing.T) {
 				running.Go(func() { o.run(b) })
 				running.Wait()
 				o.wantLooked(repos...)
-				if got := len(o.gh.reads()); got != 80 {
+				if got := len(o.gh.Reads()); got != 80 {
 					t.Errorf("%d pull requests were read, want each of 80 once", got)
 				}
 				if len(a.looked) == 0 || len(b.looked) == 0 || len(a.looked)+len(b.looked) != 10 {
@@ -2049,8 +1795,8 @@ func TestTwoCopies(t *testing.T) {
 // A long look keeps its claim, however often another copy asks for it.
 func TestALongLookKeepsItsClaim(t *testing.T) {
 	inOutage(t, store.NewMemory(), func(o *outage) {
-		o.gh.repo(100).many(40, at(0), time.Second)
-		o.gh.takes = 100 * time.Second
+		o.gh.Repo(100).Many(40, at(0), time.Second)
+		o.gh.Takes = 100 * time.Second
 		o.until(at(30))
 		o.missed(7, 100, at(0))
 		a, b := o.copyOf(), o.copyOf()
@@ -2062,7 +1808,7 @@ func TestALongLookKeepsItsClaim(t *testing.T) {
 			t.Error("another copy took a look that is going on")
 		}
 		running.Wait()
-		if got := len(o.gh.reads()); got != 40 {
+		if got := len(o.gh.Reads()); got != 40 {
 			t.Errorf("%d pull requests were read, want each of 40 once", got)
 		}
 		o.wantLooked(100)
@@ -2090,8 +1836,8 @@ func TestALookThatLosesItsClaim(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			inOutage(t, store.NewMemory(), func(o *outage) {
-				o.gh.repo(100).many(300, at(0), time.Second)
-				o.gh.takes = 30 * time.Second
+				o.gh.Repo(100).Many(300, at(0), time.Second)
+				o.gh.Takes = 30 * time.Second
 				o.until(at(30))
 				o.missed(7, 100, at(0))
 				a, b := o.copyOf(), o.copyOf()
@@ -2126,7 +1872,7 @@ func TestAStoreThatFails(t *testing.T) {
 		t.Run(fmt.Sprint(point), func(t *testing.T) {
 			s := &stopping{Store: store.NewMemory()}
 			inOutage(t, s, func(o *outage) {
-				o.gh.repo(100).many(104, at(0), time.Second)
+				o.gh.Repo(100).Many(104, at(0), time.Second)
 				o.until(at(30))
 				o.missed(7, 100, at(0))
 				broken, n := errors.New("the store is down"), 0
@@ -2162,8 +1908,8 @@ func TestAStoreThatFails(t *testing.T) {
 func TestARenewalThatFails(t *testing.T) {
 	s := &stopping{Store: store.NewMemory()}
 	inOutage(t, s, func(o *outage) {
-		o.gh.repo(100).many(4, at(0), time.Second)
-		o.gh.takes = 110 * time.Second
+		o.gh.Repo(100).Many(4, at(0), time.Second)
+		o.gh.Takes = 110 * time.Second
 		o.until(at(30))
 		o.missed(7, 100, at(0))
 		n := 0
@@ -2194,3 +1940,42 @@ type unlisted struct{ store.Store }
 var errUnlisted = errors.New("no list")
 
 func (unlisted) List(context.Context, string) ([]store.Record, error) { return nil, errUnlisted }
+
+// checkRefused checks until when installation 7 waits after a rate limit.
+func checkRefused(t *testing.T, a *poll.Allowances, now, until time.Time) {
+	t.Helper()
+	if w := a.Held(7, now); w == nil || w.Why != poll.Refused || !w.Until.Equal(until) {
+		t.Errorf("at %v: %+v, want the installation to wait until %v for a refusal", now, w, until)
+	}
+}
+
+// The status page is told of a wait for GitHub's limits, and of no other.
+func TestHeldUntil(t *testing.T) {
+	now := at(0)
+	k := NewLooker(LookerDeps{Allowances: poll.NewAllowances(), Now: func() time.Time { return now }})
+	want := func(when string, until time.Time) {
+		t.Helper()
+		if got := k.HeldUntil(7); !got.Equal(until) {
+			t.Errorf("%s: held until %v, want %v", when, got, until)
+		}
+	}
+	answer := func(err error) {
+		_ = k.allowances.Ask(7, k.now, func() error { return err })
+	}
+	want("at first", time.Time{})
+	k.allowances.Observe(githubapp.Limit{Installation: 7, Resource: "core", Remaining: 10, Total: 5000, Reset: at(40)})
+	want("with few calls left", at(40))
+	if got := k.HeldUntil(8); !got.IsZero() {
+		t.Errorf("another installation is held until %v", got)
+	}
+	now = at(40)
+	want("when the allowance starts again", time.Time{})
+	answer(refusedLimit(at(50)))
+	want("after a refusal", at(50))
+	now = at(50)
+	answer(fmt.Errorf("asking: %w", githubapp.ErrInstallationSuspended))
+	if k.allowances.Held(7, now) == nil {
+		t.Error("a suspended installation does not wait")
+	}
+	want("while suspended", time.Time{})
+}

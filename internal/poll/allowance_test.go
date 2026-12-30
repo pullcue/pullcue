@@ -1,16 +1,20 @@
 // Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-package catchup
+package poll
 
 import (
 	"errors"
-	"fmt"
 	"testing"
 	"time"
 
 	"github.com/pullcue/pullcue/internal/githubapp"
 )
+
+var t0 = time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+
+// at is a time some minutes after t0.
+func at(minutes int) time.Time { return t0.Add(time.Duration(minutes) * time.Minute) }
 
 func TestReservedUntil(t *testing.T) {
 	reset := at(40)
@@ -33,54 +37,53 @@ func TestReservedUntil(t *testing.T) {
 	}
 }
 
-// checkWaits checks until when an installation's looks wait, and why. A zero time is
+// checkWaits checks until when an installation waits, and why. A zero time is
 // for one that does not wait.
-func checkWaits(t *testing.T, a *allowances, installation int64, now time.Time, why reason, until time.Time) {
+func checkWaits(t *testing.T, a *Allowances, installation int64, now time.Time, why Reason, until time.Time) {
 	t.Helper()
-	err := a.check(installation, now)
+	w := a.Held(installation, now)
 	if until.IsZero() {
-		if err != nil {
-			t.Errorf("installation %d waits at %v: %v", installation, now, err)
+		if w != nil {
+			t.Errorf("installation %d waits at %v: %v", installation, now, w)
 		}
 		return
 	}
-	w, ok := errors.AsType[*waitError](err)
-	if !ok || w.why != why || !w.until.Equal(until) {
-		t.Errorf("installation %d at %v: %+v, want it to wait until %v for the reason %d", installation, now, err, until, why)
+	if w == nil || w.Why != why || !w.Until.Equal(until) {
+		t.Errorf("installation %d at %v: %+v, want it to wait until %v for the reason %d", installation, now, w, until, why)
 	}
 }
 
 func TestTheReserve(t *testing.T) {
-	a := newAllowances()
+	a := NewAllowances()
 	limit := func(installation int64, resource string, remaining int, reset time.Time) {
-		a.observe(githubapp.Limit{Installation: installation, Resource: resource, Remaining: remaining, Total: 5000, Reset: reset})
+		a.Observe(githubapp.Limit{Installation: installation, Resource: resource, Remaining: remaining, Total: 5000, Reset: reset})
 	}
 	checkWaits(t, a, 7, at(0), 0, time.Time{})
 	limit(7, "core", 900, at(40))
 	limit(7, "graphql", 4000, at(50))
-	checkWaits(t, a, 7, at(0), reserved, at(40))
+	checkWaits(t, a, 7, at(0), Reserved, at(40))
 	checkWaits(t, a, 8, at(0), 0, time.Time{})
 
 	// Both allowances count, and the later one holds.
 	limit(7, "graphql", 900, at(50))
-	checkWaits(t, a, 7, at(0), reserved, at(50))
+	checkWaits(t, a, 7, at(0), Reserved, at(50))
 	limit(7, "core", 4000, at(40))
-	checkWaits(t, a, 7, at(0), reserved, at(50))
+	checkWaits(t, a, 7, at(0), Reserved, at(50))
 	// The latest answer counts, also if it says that more are left.
 	limit(7, "graphql", 1100, at(50))
 	checkWaits(t, a, 7, at(0), 0, time.Time{})
 
 	limit(7, "graphql", 0, at(50))
-	checkWaits(t, a, 7, at(50).Add(-time.Second), reserved, at(50))
+	checkWaits(t, a, 7, at(50).Add(-time.Second), Reserved, at(50))
 	checkWaits(t, a, 7, at(50), 0, time.Time{})
 }
 
 func TestRefusals(t *testing.T) {
-	a := newAllowances()
+	a := NewAllowances()
 	refuse := func(now, named time.Time) {
 		t.Helper()
 		err := a.note(7, &githubapp.Error{Status: 429, RateLimited: true, LimitedUntil: named}, now)
-		if _, ok := errors.AsType[*waitError](err); !ok {
+		if _, ok := errors.AsType[*WaitError](err); !ok {
 			t.Fatalf("a refusal is noted as %v", err)
 		}
 	}
@@ -89,7 +92,7 @@ func TestRefusals(t *testing.T) {
 	for range 4 {
 		refuse(at(0), at(1))
 	}
-	checkWaits(t, a, 7, at(0), refused, at(1))
+	checkWaits(t, a, 7, at(0), Refused, at(1))
 	checkWaits(t, a, 8, at(0), 0, time.Time{})
 	checkWaits(t, a, 7, at(1), 0, time.Time{})
 
@@ -98,28 +101,28 @@ func TestRefusals(t *testing.T) {
 	for _, minutes := range []int{2, 4, 8, 15, 15} {
 		refuse(now, now.Add(time.Minute))
 		until := now.Add(time.Duration(minutes) * time.Minute)
-		checkWaits(t, a, 7, now, refused, until)
+		checkWaits(t, a, 7, now, Refused, until)
 		// Nothing that ends meanwhile takes the hold away.
-		a.passed(7, now.Add(time.Second))
-		checkWaits(t, a, 7, until.Add(-time.Second), refused, until)
+		a.Passed(7, now.Add(time.Second))
+		checkWaits(t, a, 7, until.Add(-time.Second), Refused, until)
 		now = until
 	}
 	// GitHub's time counts if it is later.
 	refuse(now, now.Add(50*time.Minute))
-	checkWaits(t, a, 7, now, refused, now.Add(50*time.Minute))
+	checkWaits(t, a, 7, now, Refused, now.Add(50*time.Minute))
 	// A refusal at the same time that names an earlier one does not bring it forward.
 	refuse(now, now.Add(time.Minute))
-	checkWaits(t, a, 7, now, refused, now.Add(50*time.Minute))
+	checkWaits(t, a, 7, now, Refused, now.Add(50*time.Minute))
 	now = now.Add(50 * time.Minute)
 
 	// After calls that were not refused it is the first again.
-	a.passed(7, now)
+	a.Passed(7, now)
 	refuse(now, now.Add(time.Minute))
-	checkWaits(t, a, 7, now, refused, now.Add(time.Minute))
+	checkWaits(t, a, 7, now, Refused, now.Add(time.Minute))
 }
 
 func TestSuspension(t *testing.T) {
-	a := newAllowances()
+	a := NewAllowances()
 	gitHubs := &githubapp.Error{Status: 403, Message: "This installation has been suspended"}
 	for _, now := range []time.Time{at(0), at(15)} {
 		// Two calls that were made at the same time are answered alike.
@@ -128,10 +131,10 @@ func TestSuspension(t *testing.T) {
 			if err == nil || err.Error() != gitHubs.Error() {
 				t.Errorf("noted as %v, want GitHub's answer", err)
 			}
-			if w, ok := errors.AsType[*waitError](err); !ok || w.again != now.After(at(0)) {
+			if w, ok := errors.AsType[*WaitError](err); !ok || w.Again != now.After(at(0)) {
 				t.Errorf("noted at %v as %+v, want it to say whether it was suspended before", now, err)
 			}
-			checkWaits(t, a, 7, now, suspended, now.Add(15*time.Minute))
+			checkWaits(t, a, 7, now, Suspended, now.Add(15*time.Minute))
 		}
 	}
 	other := errors.New("other")
@@ -144,30 +147,13 @@ func TestSuspension(t *testing.T) {
 	checkWaits(t, a, 8, at(0), 0, time.Time{})
 }
 
-// The status page is told of a wait for GitHub's limits, and of no other.
-func TestHeldUntil(t *testing.T) {
-	now := at(0)
-	k := NewLooker(LookerDeps{Now: func() time.Time { return now }})
-	want := func(when string, until time.Time) {
-		t.Helper()
-		if got := k.HeldUntil(7); !got.Equal(until) {
-			t.Errorf("%s: held until %v, want %v", when, got, until)
+func TestWaiting(t *testing.T) {
+	for n, minutes := range []int{1, 1, 2, 4, 8, 15, 15, 15} {
+		if got := Waiting(n); got != time.Duration(minutes)*time.Minute {
+			t.Errorf("Waiting(%d) = %v, want %d minutes", n, got, minutes)
 		}
 	}
-	want("at first", time.Time{})
-	k.ObserveLimit(githubapp.Limit{Installation: 7, Resource: "core", Remaining: 10, Total: 5000, Reset: at(40)})
-	want("with few calls left", at(40))
-	if got := k.HeldUntil(8); !got.IsZero() {
-		t.Errorf("another installation is held until %v", got)
+	if got := Waiting(1000); got != 15*time.Minute {
+		t.Errorf("Waiting(1000) = %v", got)
 	}
-	now = at(40)
-	want("when the allowance starts again", time.Time{})
-	_ = k.allowances.note(7, refusedLimit(at(50)), now)
-	want("after a refusal", at(50))
-	now = at(50)
-	_ = k.allowances.note(7, fmt.Errorf("asking: %w", githubapp.ErrInstallationSuspended), now)
-	if k.allowances.check(7, now) == nil {
-		t.Error("a suspended installation does not wait")
-	}
-	want("while suspended", time.Time{})
 }

@@ -25,6 +25,7 @@ import (
 	"github.com/pullcue/pullcue/internal/chat/chattest"
 	"github.com/pullcue/pullcue/internal/config"
 	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/poll"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/status"
 	"github.com/pullcue/pullcue/internal/store"
@@ -648,7 +649,7 @@ func TestAlertForARepositoryToLookAt(t *testing.T) {
 		now      = start
 		db       = records.New(store.NewMemory())
 		platform = &chattest.Fake{}
-		a        = &App{Records: db, Looker: catchup.NewLooker(catchup.LookerDeps{Records: db, Now: func() time.Time { return now }})}
+		a        = &App{Records: db, Looker: catchup.NewLooker(catchup.LookerDeps{Records: db, Allowances: poll.NewAllowances(), Now: func() time.Time { return now }})}
 	)
 	// copyOf is a copy that starts at the time it is.
 	copyOf := func() *alerts.Runner {

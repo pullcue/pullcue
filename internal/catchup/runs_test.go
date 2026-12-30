@@ -15,17 +15,18 @@ import (
 	"time"
 
 	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/githubapp/githubtest"
 	"github.com/pullcue/pullcue/internal/queue"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/store"
 )
 
 // runOn is the end of a workflow run on a commit of a repository.
-func runOn(r *fakeRepo, sha, branch, conclusion string, started time.Time) githubapp.WorkflowRunEvent {
-	owner, name, _ := strings.Cut(r.name, "/")
-	return githubapp.WorkflowRunEvent{Action: "completed", InstallationID: 7, Repository: githubapp.RepoRef{ID: r.id, Owner: owner, Name: name, OwnerType: "Organization"},
+func runOn(r *githubtest.Repo, sha, branch, conclusion string, started time.Time) githubapp.WorkflowRunEvent {
+	owner, name, _ := strings.Cut(r.Name, "/")
+	return githubapp.WorkflowRunEvent{Action: "completed", InstallationID: 7, Repository: githubapp.RepoRef{ID: r.ID, Owner: owner, Name: name, OwnerType: "Organization"},
 		RunID: 900, Name: "deploy", HeadSHA: sha, HeadBranch: branch, Conclusion: conclusion, StartedAt: started, UpdatedAt: started.Add(time.Minute),
-		URL: "https://github.com/" + r.name + "/actions/runs/900"}
+		URL: "https://github.com/" + r.Name + "/actions/runs/900"}
 }
 
 // mergedAs is a pull request that merged as a commit, into a branch.
@@ -83,60 +84,68 @@ func TestALookTellsOfAFailedRunOnce(t *testing.T) {
 		name string
 		pr   githubapp.PullRequest
 		// before runs before the outage, at at(-20).
-		before func(o *outage, r *fakeRepo, d *teller)
-		run    func(r *fakeRepo) githubapp.WorkflowRunEvent
+		before func(o *outage, r *githubtest.Repo, d *teller)
+		run    func(r *githubtest.Repo) githubapp.WorkflowRunEvent
 		want   []string
 	}{
 		{"merged and failed during the outage", mergedAs(1, at(10), "m1", "main"), nil,
-			func(r *fakeRepo) githubapp.WorkflowRunEvent { return runOn(r, "m1", "main", "failure", at(11)) }, []string{late}},
-		{"merged in the hour before the outage", mergedAs(1, at(-40), "m1", "main"), func(o *outage, r *fakeRepo, _ *teller) {
-			r.put(at(-40), mergedAs(1, at(-40), "m1", "main"))
+			func(r *githubtest.Repo) githubapp.WorkflowRunEvent { return runOn(r, "m1", "main", "failure", at(11)) }, []string{late}},
+		{"merged in the hour before the outage", mergedAs(1, at(-40), "m1", "main"), func(o *outage, r *githubtest.Repo, _ *teller) {
+			r.Put(at(-40), mergedAs(1, at(-40), "m1", "main"))
 			o.webhook(githubapp.PullRequestEvent{InstallationID: 7, Repository: runOn(r, "", "", "", t0).Repository, Number: 1, Action: "closed"})
-		}, func(r *fakeRepo) githubapp.WorkflowRunEvent { return runOn(r, "m1", "main", "timed_out", at(-39)) }, []string{late}},
-		{"told before the outage", mergedAs(1, at(-40), "m1", "main"), func(o *outage, r *fakeRepo, d *teller) {
-			r.put(at(-40), mergedAs(1, at(-40), "m1", "main"))
+		}, func(r *githubtest.Repo) githubapp.WorkflowRunEvent {
+			return runOn(r, "m1", "main", "timed_out", at(-39))
+		}, []string{late}},
+		{"told before the outage", mergedAs(1, at(-40), "m1", "main"), func(o *outage, r *githubtest.Repo, d *teller) {
+			r.Put(at(-40), mergedAs(1, at(-40), "m1", "main"))
 			o.webhook(githubapp.PullRequestEvent{InstallationID: 7, Repository: runOn(r, "", "", "", t0).Repository, Number: 1, Action: "closed"})
 			o.webhook(runOn(r, "m1", "main", "failure", at(-39)))
 			o.tell(d)
-		}, func(r *fakeRepo) githubapp.WorkflowRunEvent { return runOn(r, "m1", "main", "failure", at(-39)) },
+		}, func(r *githubtest.Repo) githubapp.WorkflowRunEvent { return runOn(r, "m1", "main", "failure", at(-39)) },
 			[]string{"workflow_failed #1 of 09:40, late false"}},
-		{"failed again after it was told, when it was run again", mergedAs(1, at(-40), "m1", "main"), func(o *outage, r *fakeRepo, d *teller) {
-			r.put(at(-40), mergedAs(1, at(-40), "m1", "main"))
+		{"failed again after it was told, when it was run again", mergedAs(1, at(-40), "m1", "main"), func(o *outage, r *githubtest.Repo, d *teller) {
+			r.Put(at(-40), mergedAs(1, at(-40), "m1", "main"))
 			o.webhook(githubapp.PullRequestEvent{InstallationID: 7, Repository: runOn(r, "", "", "", t0).Repository, Number: 1, Action: "closed"})
 			o.webhook(runOn(r, "m1", "main", "failure", at(-39)))
 			o.tell(d)
-		}, func(r *fakeRepo) githubapp.WorkflowRunEvent { return runOn(r, "m1", "main", "failure", at(20)) },
+		}, func(r *githubtest.Repo) githubapp.WorkflowRunEvent { return runOn(r, "m1", "main", "failure", at(20)) },
 			[]string{"workflow_failed #1 of 09:40, late false"}},
 		{"on the branch that it merged into, which is not the default", mergedAs(1, at(10), "m1", "release"), nil,
-			func(r *fakeRepo) githubapp.WorkflowRunEvent { return runOn(r, "m1", "release", "failure", at(11)) }, []string{late}},
+			func(r *githubtest.Repo) githubapp.WorkflowRunEvent {
+				return runOn(r, "m1", "release", "failure", at(11))
+			}, []string{late}},
 		{"on another branch", mergedAs(1, at(10), "m1", "main"), nil,
-			func(r *fakeRepo) githubapp.WorkflowRunEvent {
+			func(r *githubtest.Repo) githubapp.WorkflowRunEvent {
 				return runOn(r, "m1", "gh-readonly-queue/main/pr-1", "failure", at(9))
 			}, nil},
 		{"on another commit", mergedAs(1, at(10), "m1", "main"), nil,
-			func(r *fakeRepo) githubapp.WorkflowRunEvent { return runOn(r, "m2", "main", "failure", at(11)) }, nil},
+			func(r *githubtest.Repo) githubapp.WorkflowRunEvent { return runOn(r, "m2", "main", "failure", at(11)) }, nil},
 		{"succeeded", mergedAs(1, at(10), "m1", "main"), nil,
-			func(r *fakeRepo) githubapp.WorkflowRunEvent { return runOn(r, "m1", "main", "success", at(11)) }, nil},
+			func(r *githubtest.Repo) githubapp.WorkflowRunEvent { return runOn(r, "m1", "main", "success", at(11)) }, nil},
 		{"cancelled", mergedAs(1, at(10), "m1", "main"), nil,
-			func(r *fakeRepo) githubapp.WorkflowRunEvent { return runOn(r, "m1", "main", "cancelled", at(11)) }, nil},
+			func(r *githubtest.Repo) githubapp.WorkflowRunEvent {
+				return runOn(r, "m1", "main", "cancelled", at(11))
+			}, nil},
 		// The start is that of the last attempt.
 		{"run again more than a day after the merge", mergedAs(1, at(-40), "m1", "main"), nil,
-			func(r *fakeRepo) githubapp.WorkflowRunEvent { return runOn(r, "m1", "main", "failure", at(24*60-39)) }, nil},
+			func(r *githubtest.Repo) githubapp.WorkflowRunEvent {
+				return runOn(r, "m1", "main", "failure", at(24*60-39))
+			}, nil},
 		{"closed and not merged", closed(open(1), at(10)), nil,
-			func(r *fakeRepo) githubapp.WorkflowRunEvent { return runOn(r, "m1", "main", "failure", at(11)) }, nil},
+			func(r *githubtest.Repo) githubapp.WorkflowRunEvent { return runOn(r, "m1", "main", "failure", at(11)) }, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			inOutage(t, store.NewMemory(), func(o *outage) {
 				o.begun = o.begun.Add(20 * time.Minute) // It begins at at(-20).
-				r := o.gh.repo(100)
+				r := o.gh.Repo(100)
 				o.subscribe(100)
 				d := &teller{}
 				if tt.before != nil {
 					tt.before(o, r, d)
 				}
 				run := tt.run(r)
-				r.put(at(10), tt.pr)
-				r.runs[run.HeadSHA] = []githubapp.WorkflowRunEvent{run}
+				r.Put(at(10), tt.pr)
+				r.Runs[run.HeadSHA] = []githubapp.WorkflowRunEvent{run}
 				o.until(at(50))
 				o.missed(7, 100, at(0))
 				k := o.copyOf()
@@ -175,18 +184,18 @@ func (o *outage) webhook(e githubapp.Event) {
 // no other.
 func TestWhichRunsAreAskedFor(t *testing.T) {
 	inOutage(t, store.NewMemory(), func(o *outage) {
-		r := o.gh.repo(100)
-		r.put(at(1), open(1))
-		r.put(at(2), mergedAs(2, at(2), "m2", "main"))
-		r.put(at(3), closed(open(3), at(3)))
-		r.put(at(4), mergedAs(4, at(4), "m4", "main"))
-		r.put(at(5), mergedAs(5, at(5), "", "main"))
+		r := o.gh.Repo(100)
+		r.Put(at(1), open(1))
+		r.Put(at(2), mergedAs(2, at(2), "m2", "main"))
+		r.Put(at(3), closed(open(3), at(3)))
+		r.Put(at(4), mergedAs(4, at(4), "m4", "main"))
+		r.Put(at(5), mergedAs(5, at(5), "", "main"))
 		o.until(at(30))
 		o.missed(7, 100, at(0))
 		o.run(o.copyOf())
 		o.wantLooked(100)
 		var asked []string
-		for _, c := range o.gh.made() {
+		for _, c := range o.gh.Made() {
 			if strings.HasPrefix(c, "runs") {
 				asked = append(asked, c)
 			}
@@ -202,17 +211,17 @@ func TestWhichRunsAreAskedFor(t *testing.T) {
 // mark before it and counts as its failure.
 func TestRunsThatCannotBeRead(t *testing.T) {
 	// Five pull requests that have merged, a second apart.
-	five := func(o *outage) *fakeRepo {
-		r := o.gh.repo(100)
+	five := func(o *outage) *githubtest.Repo {
+		r := o.gh.Repo(100)
 		for n := 1; n <= 5; n++ {
-			r.put(at(0).Add(time.Duration(n)*time.Second), mergedAs(n, at(0), fmt.Sprintf("m%d", n), "main"))
+			r.Put(at(0).Add(time.Duration(n)*time.Second), mergedAs(n, at(0), fmt.Sprintf("m%d", n), "main"))
 		}
 		o.until(at(30))
 		o.missed(7, 100, at(0))
 		return r
 	}
 	refuse := func(o *outage, err error) {
-		o.gh.before = func(op string, _ int64, _ int) error {
+		o.gh.Before = func(op string, _ int64, _ int) error {
 			if op == "runs m3" {
 				return err
 			}
@@ -226,7 +235,7 @@ func TestRunsThatCannotBeRead(t *testing.T) {
 			refuse(o, errBad)
 			k := o.copyOf()
 			o.run(k)
-			if l := o.waiting(100); !l.Mark.Equal(r.updated[2]) || l.FailedPR != 3 || l.PRFails != 1 {
+			if l := o.waiting(100); !l.Mark.Equal(r.Updated[2]) || l.FailedPR != 3 || l.PRFails != 1 {
 				t.Errorf("the record is %+v, want the mark before the third, and its failure", l)
 			}
 			if got := o.logged.lines("WARN"); len(got) != 1 || !strings.Contains(got[0], `pr=3 next_in=1m0s err="listing the workflow runs on the merge commit: `) {
@@ -245,17 +254,17 @@ func TestRunsThatCannotBeRead(t *testing.T) {
 			refuse(o, refusedLimit(at(50)))
 			k := o.copyOf()
 			o.run(k)
-			if l := o.waiting(100); !l.Mark.Equal(r.updated[2]) || l.Fails != 0 || l.PRFails != 0 {
+			if l := o.waiting(100); !l.Mark.Equal(r.Updated[2]) || l.Fails != 0 || l.PRFails != 0 {
 				t.Errorf("the record is %+v, want the mark before the third, and no failure", l)
 			}
-			checkWaits(t, k.allowances, 7, o.now(), refused, at(50))
+			checkRefused(t, k.allowances, o.now(), at(50))
 		})
 	})
 	t.Run("too slow", func(t *testing.T) {
 		inOutage(t, store.NewMemory(), func(o *outage) {
 			five(o)
-			o.gh.slow = map[int]time.Duration{3: 90 * time.Second}
-			o.gh.before = func(op string, _ int64, _ int) error {
+			o.gh.Slow = map[int]time.Duration{3: 90 * time.Second}
+			o.gh.Before = func(op string, _ int64, _ int) error {
 				if op == "runs m3" {
 					time.Sleep(time.Minute)
 				}
@@ -269,7 +278,7 @@ func TestRunsThatCannotBeRead(t *testing.T) {
 	})
 	t.Run("none can be seen", func(t *testing.T) {
 		inOutage(t, store.NewMemory(), func(o *outage) {
-			five(o).runs = nil
+			five(o).Runs = nil
 			o.run(o.copyOf())
 			o.wantLooked(100)
 			o.wantLines("WARN")
@@ -280,10 +289,10 @@ func TestRunsThatCannotBeRead(t *testing.T) {
 		inOutage(t, store.NewMemory(), func(o *outage) {
 			five(o)
 			for i, id := range []int64{101, 102} {
-				o.gh.repo(id).put(at(1), mergedAs(1, at(1), "m1", "main"))
+				o.gh.Repo(id).Put(at(1), mergedAs(1, at(1), "m1", "main"))
 				o.missed(int64(7+i), id, at(0))
 			}
-			o.gh.before = func(op string, _ int64, _ int) error {
+			o.gh.Before = func(op string, _ int64, _ int) error {
 				if strings.HasPrefix(op, "runs") {
 					return fmt.Errorf("GitHub: %w", githubapp.ErrNoPermission)
 				}
@@ -331,14 +340,14 @@ func TestARunThatCannotBeHandled(t *testing.T) {
 	for name, broken := range map[string]brokenHandle{"it fails": {fail: 902}, "it panics": {panics: 902}} {
 		t.Run(name, func(t *testing.T) {
 			inOutage(t, store.NewMemory(), func(o *outage) {
-				r := o.gh.repo(100)
+				r := o.gh.Repo(100)
 				o.subscribe(100)
-				r.put(at(1), open(1))
-				r.put(at(2), mergedAs(2, at(2), "m2", "main"))
+				r.Put(at(1), open(1))
+				r.Put(at(2), mergedAs(2, at(2), "m2", "main"))
 				for id := range int64(3) {
 					run := runOn(r, "m2", "main", "failure", at(3))
 					run.RunID = 901 + id
-					r.runs["m2"] = append(r.runs["m2"], run)
+					r.Runs["m2"] = append(r.Runs["m2"], run)
 				}
 				o.until(at(30))
 				o.missed(7, 100, at(0))

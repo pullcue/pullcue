@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/poll"
 	"github.com/pullcue/pullcue/internal/records"
 )
 
@@ -34,14 +34,8 @@ const (
 	// renewEvery is how often a look says that it is still going on. Another copy
 	// may take it over 3 minutes after it last did.
 	renewEvery = time.Minute
-	// batchSize is how many pull requests a look reads before it moves its mark, and
-	// atOnce how many of them at a time.
+	// batchSize is how many pull requests a look reads before it moves its mark.
 	batchSize = 100
-	atOnce    = 4
-	// writeLimit bounds a write of a look's record, which a stop does not cut short. A
-	// look that is stopped makes two at most, so it ends within the 30 seconds that a
-	// stop allows the requests in hand.
-	writeLimit = 10 * time.Second
 )
 
 // newPermissions is the part of the install guide that says how the GitHub App gets a
@@ -78,9 +72,8 @@ type Passes interface {
 
 // Looker looks at the repositories that missed webhooks: it finds the pull requests
 // that changed since, and makes a pass over each. What is to be looked at and how far
-// each look has got are in the store. In memory it has what GitHub allows each
-// installation, the installations without a permission, and when it last looked at each
-// repository.
+// each look has got are in the store. In memory it has the installations without a
+// permission, and when it last looked at each repository.
 type Looker struct {
 	db     *records.DB
 	github LookGitHub
@@ -90,7 +83,7 @@ type Looker struct {
 
 	// id names this copy in the claims of its looks, and is new at each start.
 	id         string
-	allowances *allowances
+	allowances *poll.Allowances
 	// noRuns has each installation whose workflow runs the GitHub App may not read, once
 	// the log says so.
 	noRuns sync.Map
@@ -114,30 +107,27 @@ type LookerDeps struct {
 	Records *records.DB
 	GitHub  LookGitHub
 	Passes  Passes
-	Now     func() time.Time
-	Log     *slog.Logger
+	// Allowances is what GitHub allows each installation, which the rounds go by too.
+	Allowances *poll.Allowances
+	Now        func() time.Time
+	Log        *slog.Logger
 }
 
 // NewLooker returns a Looker.
 func NewLooker(d LookerDeps) *Looker {
 	return &Looker{db: d.Records, github: d.GitHub, passes: d.Passes, now: d.Now, log: d.Log,
-		id: rand.Text(), allowances: newAllowances(), woken: make(chan struct{}, 1), looked: map[repoKey]time.Time{}, damaged: map[string]bool{}}
+		id: rand.Text(), allowances: d.Allowances, woken: make(chan struct{}, 1), looked: map[repoKey]time.Time{}, damaged: map[string]bool{}}
 }
-
-// ObserveLimit takes in how many calls GitHub says an installation has left. It is to
-// be called after each answer from GitHub, whether a look or a webhook led to the
-// call. It is safe for concurrent use.
-func (k *Looker) ObserveLimit(l githubapp.Limit) { k.allowances.observe(l) }
 
 // HeldUntil returns until when this copy makes no look at an installation's repositories
 // because of GitHub's limits on calls, or zero if they do not hold it up. A suspended
 // installation is no such reason. It is safe for concurrent use.
 func (k *Looker) HeldUntil(installation records.InstallationID) time.Time {
-	w, held := errors.AsType[*waitError](k.allowances.check(int64(installation), k.now()))
-	if !held || w.why == suspended {
+	w := k.allowances.Held(int64(installation), k.now())
+	if w == nil || w.Why == poll.Suspended {
 		return time.Time{}
 	}
-	return w.until
+	return w.Until
 }
 
 // Wake says that there is a repository to look at, so that its look need not wait for
@@ -212,7 +202,7 @@ func (k *Looker) logDamaged(damaged []*records.DamagedError) {
 // claimed.
 func (k *Looker) turn(ctx context.Context, l records.Look) error {
 	now := k.now()
-	if !outlived(l, now) && k.allowances.check(int64(l.Installation), now) != nil {
+	if !outlived(l, now) && k.allowances.Held(int64(l.Installation), now) != nil {
 		return nil
 	}
 	claim, claimed, err := k.claim(ctx, l, now)
@@ -239,14 +229,9 @@ func (k *Looker) turn(ctx context.Context, l records.Look) error {
 // claim claims a look. A stop does not cut the write short, because a claim that was
 // made and not known of would keep every copy away until it lapses.
 func (k *Looker) claim(ctx context.Context, l records.Look, now time.Time) (records.Look, bool, error) {
-	ctx, cancel := keep(ctx)
+	ctx, cancel := poll.Unstopped(ctx)
 	defer cancel()
 	return k.db.ClaimLook(ctx, l, k.id, now)
-}
-
-// keep gives a context for a write of a look's record that a stop does not cut short.
-func keep(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithoutCancel(ctx), writeLimit)
 }
 
 // renew renews the claim of a look until ctx is done, and stops the look if the claim
@@ -310,7 +295,7 @@ type ending struct {
 	why string
 	// wait is why and until when the installation's looks wait, or nil if the look met
 	// nothing of the kind. A look that failed can have met it as well.
-	wait *waitError
+	wait *poll.WaitError
 	// err is what failed, and pr the number of the pull request whose work it was, or
 	// zero if it was none's. counts is whether the failure counts against it.
 	err    error
@@ -321,16 +306,16 @@ type ending struct {
 // after returns the ending of a look that an error stopped, or that a stop cut short.
 func (e ending) after(ctx context.Context, err error) ending {
 	if e.wait == nil {
-		e.wait = waitOf([]error{err})
+		e.wait = poll.WaitOf([]error{err})
 	}
 	if ctx.Err() != nil {
 		e.how = endedCut
 		return e
 	}
-	switch meaningOf(err) {
-	case gone:
+	switch poll.MeaningOf(err) {
+	case poll.Gone:
 		e.how, e.why = endedNothing, "the GitHub App is not installed there any more"
-	case waits:
+	case poll.Waits:
 		e.how = endedWaits
 	default:
 		e.how, e.err = endedFailed, err
@@ -358,13 +343,9 @@ func (t target) attrs() []any {
 
 func (t target) prAttrs(pr int) []any { return append(t.attrs(), "pr", pr) }
 
-// ask makes a call to GitHub as an installation, unless its looks have to wait. An
-// error that means that they have to is a *waitError.
+// ask is Allowances.Ask with the Looker's clock.
 func (k *Looker) ask(installation records.InstallationID, call func() error) error {
-	if err := k.allowances.check(int64(installation), k.now()); err != nil {
-		return err
-	}
-	return k.allowances.note(int64(installation), call(), k.now())
+	return k.allowances.Ask(int64(installation), k.now, call)
 }
 
 // look looks at a repository, and returns the look as it was last written and how it
@@ -410,7 +391,7 @@ func (k *Looker) look(ctx context.Context, l records.Look) (records.Look, ending
 		// All that was updated before is done.
 		since = listed.Add(-listMargin)
 	}
-	k.allowances.passed(int64(l.Installation), k.now())
+	k.allowances.Passed(int64(l.Installation), k.now())
 	return l, e
 }
 
@@ -472,10 +453,10 @@ func (k *Looker) batch(ctx context.Context, t target, l records.Look, e ending, 
 			e.read[prs[i].Number] = true
 		}
 	}
-	if e.wait = waitOf(errs); e.wait == nil {
-		k.allowances.passed(int64(t.installation), k.now())
+	if e.wait = poll.WaitOf(errs); e.wait == nil {
+		k.allowances.Passed(int64(t.installation), k.now())
 	}
-	writing, cancel := keep(ctx)
+	writing, cancel := poll.Unstopped(ctx)
 	defer cancel()
 	// What a stop cuts short has not failed, so it is not counted.
 	if ctx.Err() == nil {
@@ -491,7 +472,7 @@ func (k *Looker) batch(ctx context.Context, t target, l records.Look, e ending, 
 			return l, e.after(ctx, err), false
 		}
 	}
-	if i := deciding(errs); i >= 0 {
+	if i := poll.Deciding(errs); i >= 0 {
 		e = e.after(ctx, errs[i])
 		if e.how == endedFailed {
 			e.pr, e.counts = prs[i].Number, blames(prs[i].Number, e.read)
@@ -511,8 +492,8 @@ func (k *Looker) batch(ctx context.Context, t target, l records.Look, e ending, 
 // has failed at its last try, and clears its error so that the look goes on without
 // it. The count then begins at the next one that fails, so no other is at its last try.
 func (k *Looker) leaveOut(ctx context.Context, t target, l records.Look, prs []githubapp.UpdatedPullRequest, errs []error, read map[int]bool) (records.Look, error) {
-	i := deciding(errs)
-	if i < 0 || meaningOf(errs[i]) != failed || !lastTry(l, prs[i].Number) || !blames(prs[i].Number, read) {
+	i := poll.Deciding(errs)
+	if i < 0 || poll.MeaningOf(errs[i]) != poll.Failed || !lastTry(l, prs[i].Number) || !blames(prs[i].Number, read) {
 		return l, nil
 	}
 	l, err := k.db.LeaveOutPR(ctx, l, prs[i].Number)
@@ -525,58 +506,27 @@ func (k *Looker) leaveOut(ctx context.Context, t target, l records.Look, prs []g
 	return l, nil
 }
 
-// readAll does the work of each pull request, atOnce at a time and in order, and
-// returns what came of each. A failure does not hold up the others. If GitHub allows
-// no more calls, or PullCue stops, no more are begun.
+// readAll does the work of each pull request.
 func (k *Looker) readAll(ctx context.Context, t target, prs []githubapp.UpdatedPullRequest) []error {
-	errs := make([]error, len(prs))
-	var next atomic.Int64
-	var ended atomic.Bool
-	var working sync.WaitGroup
-	for range atOnce {
-		working.Go(func() {
-			for {
-				i := int(next.Add(1)) - 1
-				if i >= len(prs) {
-					return
-				}
-				if ctx.Err() != nil || ended.Load() {
-					errs[i] = errUnread
-					continue
-				}
-				errs[i] = k.ask(t.installation, func() error { return k.read(ctx, t, prs[i].Number) })
-				if m := meaningOf(errs[i]); m == waits || m == gone {
-					ended.Store(true)
-				}
-			}
-		})
-	}
-	working.Wait()
-	return errs
+	return poll.Each(ctx, len(prs), func(i int) error {
+		return k.ask(t.installation, func() error { return k.read(ctx, t, prs[i].Number) })
+	})
 }
 
-// read does the work of one pull request, within the time that a webhook has. A panic
-// becomes an error, as it does for a webhook: the look is made again at each start, so
-// PullCue would stop each time.
-func (k *Looker) read(ctx context.Context, t target, pr int) (err error) {
-	defer func() {
-		if p := recover(); p != nil {
-			k.log.Error("a look at a pull request panicked", append(t.prAttrs(pr), "panic", p, "stack", string(debug.Stack()))...)
-			err = fmt.Errorf("the pass panicked: %v", p)
+// read does the work of one pull request.
+func (k *Looker) read(ctx context.Context, t target, pr int) error {
+	return poll.Guard(ctx, k.log, t.prAttrs(pr), func(ctx context.Context) error {
+		mergeSHA, err := k.passes.LookAt(ctx, t.ref(pr), t.owner, t.name, t.happened)
+		if err == nil && mergeSHA != "" {
+			err = k.runsOn(ctx, t, pr, mergeSHA)
 		}
-	}()
-	ctx, cancel := context.WithTimeout(ctx, githubapp.HandlerTimeout)
-	defer cancel()
-	mergeSHA, err := k.passes.LookAt(ctx, t.ref(pr), t.owner, t.name, t.happened)
-	if err == nil && mergeSHA != "" {
-		err = k.runsOn(ctx, t, pr, mergeSHA)
-	}
-	if err != nil {
-		k.log.Debug("could not look at a pull request", append(t.prAttrs(pr), "err", err)...)
-		return err
-	}
-	k.log.Debug("looked at a pull request", t.prAttrs(pr)...)
-	return nil
+		if err != nil {
+			k.log.Debug("could not look at a pull request", append(t.prAttrs(pr), "err", err)...)
+			return err
+		}
+		k.log.Debug("looked at a pull request", t.prAttrs(pr)...)
+		return nil
+	})
 }
 
 // runsOn handles each workflow run that has finished on a pull request's merge commit
@@ -613,7 +563,7 @@ func (k *Looker) runsOn(ctx context.Context, t target, pr int, mergeSHA string) 
 
 // finish writes how a look ended, which gives the claim up, and logs it.
 func (k *Looker) finish(ctx context.Context, l records.Look, e ending) {
-	ctx, cancel := keep(ctx)
+	ctx, cancel := poll.Unstopped(ctx)
 	defer cancel()
 	// The installation's wait is logged whether or not the record can be written.
 	if e.wait != nil {
@@ -631,7 +581,7 @@ func (k *Looker) finish(ctx context.Context, l records.Look, e ending) {
 			ended, err = k.db.EndLook(ctx, l)
 			break
 		}
-		wait = waiting(l.Fails + 1)
+		wait = poll.Waiting(l.Fails + 1)
 		against := 0
 		if e.counts {
 			against = e.pr
@@ -641,8 +591,8 @@ func (k *Looker) finish(ctx context.Context, l records.Look, e ending) {
 		// Until when GitHub allows no more calls is kept in memory, and every copy
 		// finds it out by itself.
 		var retryAt time.Time
-		if e.how == endedWaits && e.wait.why == suspended {
-			retryAt = e.wait.until
+		if e.how == endedWaits && e.wait.Why == poll.Suspended {
+			retryAt = e.wait.Until
 		}
 		err = k.db.ReleaseLook(ctx, l, retryAt)
 	}
@@ -657,7 +607,7 @@ func (k *Looker) finish(ctx context.Context, l records.Look, e ending) {
 		e.how = endedAdded
 	}
 	if e.wait != nil {
-		wait = max(wait, e.wait.until.Sub(k.now()).Round(time.Second))
+		wait = max(wait, e.wait.Until.Sub(k.now()).Round(time.Second))
 	}
 	k.report(l, e, wait)
 }
@@ -698,12 +648,12 @@ func (k *Looker) report(l records.Look, e ending, wait time.Duration) {
 func (k *Looker) reportWait(l records.Look, e ending) {
 	attrs, w := e.attrs(l), e.wait
 	switch {
-	case w.why == reserved:
-		k.log.Info("the looks at an account's repositories wait, because less than a fifth of its hourly calls to GitHub is left, which is kept for webhooks", append(attrs, "until", w.until)...)
-	case w.why == refused:
-		k.log.Warn("the looks at an account's repositories wait, because GitHub's rate limit is reached", append(attrs, "until", w.until, "err", w.err)...)
-	case !w.again:
-		k.log.Warn("the looks at an account's repositories wait, because the GitHub App is suspended there; trying again every 15 minutes", append(attrs, "err", w.err)...)
+	case w.Why == poll.Reserved:
+		k.log.Info("the looks at an account's repositories wait, because less than a fifth of its hourly calls to GitHub is left, which is kept for webhooks", append(attrs, "until", w.Until)...)
+	case w.Why == poll.Refused:
+		k.log.Warn("the looks at an account's repositories wait, because GitHub's rate limit is reached", append(attrs, "until", w.Until, "err", w.Err)...)
+	case !w.Again:
+		k.log.Warn("the looks at an account's repositories wait, because the GitHub App is suspended there; trying again every 15 minutes", append(attrs, "err", w.Err)...)
 	}
 }
 

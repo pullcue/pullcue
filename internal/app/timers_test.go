@@ -26,6 +26,7 @@ import (
 	"github.com/pullcue/pullcue/internal/metrics"
 	"github.com/pullcue/pullcue/internal/pass"
 	"github.com/pullcue/pullcue/internal/peopleleft"
+	"github.com/pullcue/pullcue/internal/poll"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/slackapp"
 	"github.com/pullcue/pullcue/internal/store"
@@ -217,7 +218,7 @@ func TestTimersStopOnShutdown(t *testing.T) {
 // before the timer has started is kept. The timer's ticks go on beside them.
 func TestTimerWoken(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		looker := catchup.NewLooker(catchup.LookerDeps{})
+		looker := catchup.NewLooker(catchup.LookerDeps{Allowances: poll.NewAllowances()})
 		tickers := newFakeTickers(time.Minute)
 		var ran []string
 		release := make(chan struct{})

@@ -5,7 +5,6 @@ package catchup
 
 import (
 	"cmp"
-	"errors"
 	"slices"
 	"time"
 
@@ -102,66 +101,6 @@ func blames(pr int, read map[int]bool) bool {
 // lastTry says whether the look is to go on without a pull request, now that its work
 // has failed once more.
 func lastTry(l records.Look, pr int) bool { return l.FailedPR == pr && l.PRFails+1 >= failsForPR }
-
-// meaning is what an error from a look's work means for the look.
-type meaning int
-
-const (
-	// done means that there is no error.
-	done meaning = iota
-	// unread means that the look had ended before the work began.
-	unread
-	// waits means that GitHub allows no more calls until later.
-	waits
-	// failed means that the work itself failed.
-	failed
-	// gone means that the GitHub App is not installed there any more.
-	gone
-)
-
-// errUnread is in place of the error of work that was not begun.
-var errUnread = errors.New("the look ended before this pull request's turn")
-
-func meaningOf(err error) meaning {
-	if _, wait := errors.AsType[*waitError](err); wait {
-		return waits
-	}
-	switch {
-	case err == nil:
-		return done
-	case errors.Is(err, errUnread):
-		return unread
-	case errors.Is(err, githubapp.ErrInstallationGone):
-		return gone
-	}
-	return failed
-}
-
-// waitOf returns the error of the wait that ends last, or nil if none of the
-// errors means that the look waits.
-func waitOf(errs []error) *waitError {
-	var last *waitError
-	for _, err := range errs {
-		if w, ok := errors.AsType[*waitError](err); ok && (last == nil || w.until.After(last.until)) {
-			last = w
-		}
-	}
-	return last
-}
-
-// deciding gives the place of the error that decides how a look goes on after some
-// pull requests, or -1 if all of them are done. Of several that mean the same it is
-// the first. A failure comes before a wait, because it is to be counted and the wait
-// is kept in memory in any case.
-func deciding(errs []error) int {
-	at, most := -1, done
-	for i, err := range errs {
-		if m := meaningOf(err); m > most {
-			at, most = i, m
-		}
-	}
-	return at
-}
 
 // doneFirst counts the pull requests that are done before the first that is not. The
 // mark can move past those and no further.

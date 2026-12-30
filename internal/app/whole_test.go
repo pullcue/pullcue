@@ -27,6 +27,7 @@ import (
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/notify"
 	"github.com/pullcue/pullcue/internal/pass"
+	"github.com/pullcue/pullcue/internal/poll"
 	"github.com/pullcue/pullcue/internal/queue"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/router"
@@ -344,7 +345,7 @@ func (s *site) start(name string, p parts) *replica {
 	worker := queue.NewWorker(queue.Deps{Records: workerDB, Deliveries: []queue.Delivery{delivery(workerDB)}, Name: name, Now: time.Now, Log: log})
 	passes := pass.NewRunner(pass.Deps{Records: passDB, GitHub: s.hub, Deliveries: []pass.Delivery{delivery(passDB)}, Settings: deliveries(passDB),
 		Channels: SlackDelivery, Wake: worker.Wake, Now: time.Now, Log: log})
-	looker := catchup.NewLooker(catchup.LookerDeps{Records: s.db, GitHub: s.hub, Passes: passes, Now: time.Now, Log: log})
+	looker := catchup.NewLooker(catchup.LookerDeps{Records: s.db, GitHub: s.hub, Passes: passes, Allowances: poll.NewAllowances(), Now: time.Now, Log: log})
 	ctx, cancel := context.WithCancel(context.Background())
 	var running sync.WaitGroup
 	if !p.noWorker {
