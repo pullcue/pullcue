@@ -20,11 +20,11 @@ const (
 	// roundClaimLife is how long after a copy last claimed or renewed a round another
 	// may take it over.
 	roundClaimLife = 3 * time.Minute
-	// failsToLeaveOut is at how many rounds the work of a pull request fails before
-	// rounds go on without it.
-	failsToLeaveOut = 5
+	// enoughFails is at how many rounds the work of a pull request fails before it no
+	// longer holds a round up.
+	enoughFails = 5
 	// maxFailing is how many pull requests that fail a record has at most. They are
-	// less than 300 bytes each, and a Firestore document can have 1 MiB.
+	// less than 100 bytes each, and a Firestore document can have 1 MiB.
 	maxFailing = 1000
 )
 
@@ -71,84 +71,57 @@ type Rounds struct {
 	version store.Version
 }
 
-// FailingPR is a pull request whose work failed at the last round that did it.
+// FailingPR is a pull request whose work failed when a round last did it.
 type FailingPR struct {
 	Repository RepositoryID `json:"repository_id"`
 	Number     int          `json:"number"`
-	// Fails counts the rounds at which it failed.
+	// Fails counts the rounds at which it failed since its work last succeeded.
 	Fails int `json:"fails"`
-	// LeftOut is what GitHub said of the pull request when it was left out, or nil if
-	// it is not.
-	LeftOut *PRAnswer `json:"left_out,omitempty"`
 }
 
-// PRAnswer is what GitHub's search says of a pull request, as far as it shows whether
-// there is something to do for it.
-type PRAnswer struct {
-	UpdatedAt time.Time `json:"updated_at"`
-	State     PRState   `json:"state"`
-	HeadSHA   string    `json:"head_sha"`
-	// FailedChecks is how many checks have failed on the head commit, or nil if GitHub
-	// did not say.
-	FailedChecks *int `json:"failed_checks,omitempty"`
-}
-
-// changedFrom reports whether GitHub says something else than before. A number of
-// failed checks that it does not say is no change, because it can fail to say it at
-// one round and not at the next.
-func (a PRAnswer) changedFrom(before PRAnswer) bool {
-	if !a.UpdatedAt.Equal(before.UpdatedAt) || a.State != before.State || a.HeadSHA != before.HeadSHA {
-		return true
-	}
-	return a.FailedChecks != nil && (before.FailedChecks == nil || *a.FailedChecks != *before.FailedChecks)
-}
-
-// failing gives the place of a pull request in Failing, or -1 if it is not there.
-func (r Rounds) failing(repo RepositoryID, number int) int {
-	return slices.IndexFunc(r.Failing, func(f FailingPR) bool { return f.Repository == repo && f.Number == number })
-}
-
-// LeavesOut reports whether a round goes on without a pull request of which GitHub
-// says a: it kept failing, and GitHub says the same as when it was left out.
-func (r Rounds) LeavesOut(repo RepositoryID, number int, a PRAnswer) bool {
-	i := r.failing(repo, number)
-	return i >= 0 && r.Failing[i].LeftOut != nil && !a.changedFrom(*r.Failing[i].LeftOut)
-}
-
-// AddFailure counts a round at which the work of a pull request failed. leftOut is
-// true if that was the fifth, so that rounds go on without it, this one included, until
-// GitHub says something else of it than a. The count then starts again.
+// NoteFailures brings Failing up to date at the end of a round. failed are the pull
+// requests whose work failed at the round, but for failures that do not count, and each
+// has its count raised by one. Of the others, those for which stays is true keep the
+// count that they have, and the rest are forgotten. A count stays if the failure does
+// not count, if the round did not get to the pull request, or if GitHub's answer lacks
+// it and is not whole.
 //
-// If the record has as many failing pull requests as it can have, another is not
-// counted. With so many the cause is not in the pull requests.
-func (r *Rounds) AddFailure(repo RepositoryID, number int, a PRAnswer) (leftOut bool) {
-	i := r.failing(repo, number)
-	if i < 0 {
-		if len(r.Failing) >= maxFailing {
-			return false
+// fifth are those that failed for the fifth time, which is when the log is to name them.
+//
+// If the record has as many failing pull requests as it can have, no other is added.
+// With so many the cause is not in the pull requests.
+func (r *Rounds) NoteFailures(failed []PRRef, stays func(PRRef) bool) (fifth []PRRef) {
+	var failing []FailingPR
+	known := map[PRRef]bool{}
+	for _, f := range r.Failing {
+		ref := PRRef{Installation: r.Installation, Repository: f.Repository, Number: f.Number}
+		known[ref] = true
+		if slices.Contains(failed, ref) {
+			if f.Fails++; f.Fails == enoughFails {
+				fifth = append(fifth, ref)
+			}
+		} else if !stays(ref) {
+			continue
 		}
-		i = len(r.Failing)
-		r.Failing = append(r.Failing, FailingPR{Repository: repo, Number: number})
+		failing = append(failing, f)
 	}
-	f := &r.Failing[i]
-	if f.LeftOut != nil {
-		f.Fails, f.LeftOut = 0, nil
+	for _, ref := range failed {
+		if !known[ref] && len(failing) < maxFailing {
+			known[ref] = true
+			failing = append(failing, FailingPR{Repository: ref.Repository, Number: ref.Number, Fails: 1})
+		}
 	}
-	if f.Fails++; f.Fails < failsToLeaveOut {
-		return false
-	}
-	a.UpdatedAt = a.UpdatedAt.UTC()
-	f.LeftOut = &a
-	return true
+	r.Failing = failing
+	return fifth
 }
 
-// KeepFailures forgets the failures of each pull request for which keep is false. At
-// its end, and before AddFailure, a round forgets those for which nothing is left to do
-// and, if it has GitHub's whole answer, those that are not in it. Without that the
-// record would fill up. It keeps those that it leaves out and those that it did not get
-// to.
-func (r *Rounds) KeepFailures(keep func(repo RepositoryID, number int) bool) {
-	r.Failing = slices.DeleteFunc(r.Failing, func(f FailingPR) bool { return !keep(f.Repository, f.Number) })
+// HoldsUp reports whether a round at which the work of a pull request failed ends
+// unfinished for it. It does until the pull request has failed at five rounds, the
+// present one included once NoteFailures has it. Later rounds still do its work.
+func (r Rounds) HoldsUp(ref PRRef) bool {
+	return !slices.ContainsFunc(r.Failing, func(f FailingPR) bool {
+		return f.Repository == ref.Repository && f.Number == ref.Number && f.Fails >= enoughFails
+	})
 }
 
 // within reports whether less than d lies between two times, whichever is the earlier.
@@ -251,7 +224,7 @@ func (db *DB) RenewRound(ctx context.Context, r Rounds, now time.Time) error {
 
 // EndRound ends a round and gives the claim up. It writes Failing and ComparedAt as
 // they are in r. finished says whether the round did all it had to, but for pull
-// requests that are left out. If it did not, the record of the last finished round
+// requests that do not hold it up. If it did not, the record of the last finished round
 // does not change.
 func (db *DB) EndRound(ctx context.Context, r Rounds, finished bool, now time.Time) error {
 	return db.changeRounds(ctx, r, func(stored *Rounds) {
@@ -265,10 +238,9 @@ func (db *DB) EndRound(ctx context.Context, r Rounds, finished bool, now time.Ti
 
 // changeRounds changes the record of a round that r claimed. The claim is known by its
 // holder and by when the round began, so that a copy cannot end a later round of its
-// own with an earlier one. A write that loses
-// against another is made again on the record as it is then, because the claim is
-// renewed while the round goes on. Only a record that exists and has the claim is
-// written.
+// own with an earlier one. A write that loses against another is made again on the
+// record as it is then, because the claim is renewed while the round goes on. Only a
+// record that exists and has the claim is written.
 func (db *DB) changeRounds(ctx context.Context, r Rounds, change func(*Rounds)) error {
 	for {
 		stored, found, err := db.roundsOf(ctx, r.Installation)
