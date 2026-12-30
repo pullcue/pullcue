@@ -97,6 +97,7 @@ func (m *Metrics) StartCounts() {
 			m.slack.total.WithLabelValues(method, outcome)
 		}
 	}
+	m.caughtUpChanges.WithLabelValues()
 	for operation, outcomes := range storeOutcomes {
 		for _, outcome := range outcomes {
 			m.store.total.WithLabelValues(operation, outcome)

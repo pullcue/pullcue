@@ -604,3 +604,31 @@ func TestAPassAboutTheNumberOfFailedChecksIsARounds(t *testing.T) {
 		})
 	}
 }
+
+// ToldByRound counts the passes that tell people of something no webhook had told of.
+func TestToldByRound(t *testing.T) {
+	e := newEnv(t)
+	e.addRule(t, rule(chan1, true))
+	told := 0
+	e.r.ToldByRound = func() { told++ }
+	want := func(when string, n int) {
+		t.Helper()
+		e.settle()
+		if told != n {
+			t.Errorf("%s: %d counted, want %d", when, told, n)
+		}
+	}
+	e.deliver(t, teamed(open()))
+	want("a webhook that has a post sent", 0)
+	e.lookAt(t, teamed(open()))
+	want("a round that finds nothing", 0)
+	e.lookAt(t, teamed(withChecks(requiredFailed)))
+	want("a round that finds a failed check", 1)
+	e.lookAt(t, teamed(withChecks(requiredFailed)))
+	want("the next round", 1)
+	e.lookAt(t, draft(teamed(open())))
+	want("a round that only draws the post again", 1)
+	if len(e.edits()) != 1 {
+		t.Errorf("edits = %q, want the post drawn again", e.edits())
+	}
+}

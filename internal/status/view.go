@@ -102,7 +102,7 @@ func (p page) Mentions() []mention {
 
 // copiesNote says which rows are about this copy alone.
 const copiesNote = "If you run several copies of PullCue, each has its own connection to Slack. " +
-	"“Connection to Slack”, “Version”, what “Notifications” says about sending and whether the last alert could be posted are about the copy that answered this request."
+	"“Connection to Slack”, “Version”, how many changes “Missed webhooks” counts, what “Notifications” says about sending and whether the last alert could be posted are about the copy that answered this request."
 
 // view turns the facts, this copy's state and the time the page is drawn
 // into the page.
@@ -113,8 +113,8 @@ func view(f Facts, c Copy, now time.Time) page {
 			{Name: "GitHub", Rows: []row{
 				appRow(f.App),
 				installedRow(f.Installations),
-				webhooksRow(f.Webhooks, f.CatchUp),
-				missedRow(f.CatchUp, f.Looks, c.Started, now),
+				webhooksRow(f.Webhooks, f.FirstStart),
+				missedRow(f.Rounds, c.Started, now),
 			}},
 			{Name: "Slack", Rows: []row{
 				slackRow(f.Slack),
@@ -253,9 +253,8 @@ func ignored(in Installations) string {
 // Anyone can add to them while the app is public.
 const ignoredShown = 10
 
-// webhooksRow shows GitHub's most recent webhooks. c is the catch-up record,
-// which says when PullCue first started.
-func webhooksRow(w Webhooks, c CatchUp) row {
+// webhooksRow shows GitHub's most recent webhooks. first is PullCue's first start.
+func webhooksRow(w Webhooks, first FirstStart) row {
 	r := row{Name: "Webhooks", ID: "webhooks"}
 	var accepted string
 	switch {
@@ -265,8 +264,8 @@ func webhooksRow(w Webhooks, c CatchUp) row {
 	case w.Sent == 0:
 		r.problem("GitHub has sent PullCue no webhooks in the last 3 days, which is as far back as its log goes.")
 		return r
-	case w.refusedInSetup(w.Newest, c):
-		r.line(sentDuringSetup(w.Newest, c))
+	case w.refusedInSetup(w.Newest, first):
+		r.line(sentDuringSetup(w.Newest, first))
 		return r
 	case w.Accepted == 0 && w.Sent == 1:
 		r.problem("PullCue did not accept the last webhook that GitHub sent.")
@@ -297,12 +296,12 @@ func webhooksRow(w Webhooks, c CatchUp) row {
 
 // sentDuringSetup is the sentences for a newest attempt from before PullCue
 // first started normally, which setup mode refused. It is no problem, and does not look like one.
-func sentDuringSetup(d Delivery, c CatchUp) string {
+func sentDuringSetup(d Delivery, first FirstStart) string {
 	s := "GitHub sent the latest webhook, " + code(event(d)) + " at " + at(d.At) + ", while PullCue was being set up, so PullCue did not take it."
 	switch {
 	case !d.AskedAfterSetup:
 		return s + " None has arrived since."
-	case c.SetupPending:
+	case first.SetupPending:
 		return s + " PullCue will ask GitHub to send it again."
 	}
 	return s + " PullCue has asked GitHub to send it again."
@@ -344,99 +343,127 @@ func answer(d Delivery) string {
 	return code + " " + outcome
 }
 
-// catchUpEvery is how often catch-up runs. CatchUpStale is four of its
-// intervals.
-const catchUpEvery = CatchUpStale / 4
-
-// stale reports whether something has gone on for longer than CatchUpStale. A copy that
+// stale reports whether something has gone on for longer than RoundsStale. A copy that
 // started later than since is given the same time from its start, because PullCue may
 // have been stopped in between. known is false while such a copy still has some of it
 // left: the copies before it may have found a problem that is not over.
 func stale(since, started, now time.Time) (is, known bool) {
-	if now.Sub(since) <= CatchUpStale {
+	if now.Sub(since) <= RoundsStale {
 		return false, true
 	}
-	is = now.Sub(started) > CatchUpStale
+	is = now.Sub(started) > RoundsStale
 	return is, is
 }
 
-// catchUpProblem is the sentence for a deployment where no check for missed
-// webhooks has finished for longer than CatchUpStale, or "" if there is no such
-// problem or, with known false, if this copy cannot tell.
-func catchUpProblem(c CatchUp, started, now time.Time) (problem string, known bool) {
-	if c.Err != nil {
-		return "", false
+// unlisted is the sentence for a copy that has not learned for longer than RoundsStale
+// which accounts there are, or "" if there is no such problem or, with known false, if
+// this copy cannot tell.
+func unlisted(rs Rounds, started, now time.Time) (problem string, known bool) {
+	if rs.Listed {
+		return "", true
 	}
-	// The time is zero if none has ever finished, so that is stale too.
-	is, known := stale(c.FinishedAt, started, now)
-	if !is {
+	if is, known := stale(time.Time{}, started, now); !is {
 		return "", known
 	}
-	since := at(c.FinishedAt)
-	if !c.Found {
-		since = "PullCue started at " + at(started)
-	}
-	return "No check for missed webhooks has finished since " + since +
-		", so PullCue may have missed webhooks without knowing it. The log says why no check has finished.", true
+	return "PullCue started at " + at(started) + " and has not been able to read since then which accounts the GitHub App is installed on.", true
 }
 
-// looksWaiting says how many repositories are still to be looked at, and since when
-// the first of them has been waiting. There is at least one.
-func looksWaiting(l Looks) string {
-	which := "The first of them"
-	if l.Waiting == 1 {
-		which = "The repository"
+// unasked is the sentence for an account that PullCue has not finished asking about for
+// longer than RoundsStale. It returns what unlisted does if there is no such problem. A
+// suspended installation has a problem of its own.
+func unasked(a Account, started, now time.Time) (problem string, known bool) {
+	if a.Suspended {
+		return "", true
 	}
-	return "PullCue missed webhooks from " + count(l.Waiting, "repository", "repositories") +
-		", and has not finished looking at what changed there. " + which + " has been waiting since " + at(l.Oldest)
+	if is, known := stale(a.Since, started, now); !is {
+		return "", known
+	}
+	text := "PullCue has not finished asking GitHub what changed in " + a.Login + " since " + at(a.Since) + "."
+	if !a.HeldUntil.IsZero() {
+		text += " " + held(a)
+	}
+	return text, true
 }
 
-// looksProblem is the lines for repositories that are still to be looked at, one of
-// them for longer than CatchUpStale, or none if there is no such repository or, with
-// known false, if this copy cannot tell. They are true whatever keeps the look: a call
-// that fails, a suspended installation, which can keep it for days, or the number of
-// pull requests.
-func looksProblem(l Looks, started, now time.Time) (lines []string, known bool) {
-	if l.Err != nil || l.Waiting == 0 {
-		return nil, l.Err == nil
-	}
-	if is, known := stale(l.Oldest, started, now); !is {
-		return nil, known
-	}
-	why := "PullCue keeps trying. If a try has failed, the log says why."
-	if !l.HeldUntil.IsZero() {
-		why = "GitHub limits how many calls PullCue can make for that repository's account, so PullCue waits until " +
-			at(l.HeldUntil) + " before it goes on there."
-	}
-	return []string{looksWaiting(l) + ", so some notifications may not have been sent.", why}, true
+// held is the sentence for an account where GitHub limits PullCue's calls.
+func held(a Account) string {
+	return "GitHub limits how many calls PullCue can make for " + a.Login + ", so PullCue waits until " + at(a.HeldUntil) + " before it asks again."
 }
 
-// missedRow shows the last finished check for missed webhooks, and the repositories
-// that are still to be looked at. started is when this copy started.
-func missedRow(c CatchUp, l Looks, started, now time.Time) row {
+// stuck is the sentence for an account with a pull request at which PullCue has failed
+// for longer than RoundsStale. It returns what unlisted does if there is no such problem.
+func stuck(a Account, started, now time.Time) (problem string, known bool) {
+	if a.Failing == 0 || a.Suspended {
+		return "", true
+	}
+	if is, known := stale(a.FailingSince, started, now); !is {
+		return "", known
+	}
+	return notUpToDate(a), true
+}
+
+// notUpToDate says how many pull requests of an account PullCue fails at. There is at
+// least one.
+func notUpToDate(a Account) string {
+	return "PullCue has not been able to check " + count(a.Failing, "pull request", "pull requests") + " in " + a.Login + " since " + at(a.FailingSince) + "."
+}
+
+// missedRow shows how far PullCue has got with asking GitHub what changed. started is when
+// this copy started.
+func missedRow(rs Rounds, started, now time.Time) row {
 	r := row{Name: "Missed webhooks", ID: "missed-webhooks"}
-	what := "Every " + waited(catchUpEvery) + " PullCue checks GitHub's log for webhooks it missed, and then looks at what changed in the repositories they came from."
-	switch {
-	case c.Err != nil:
-		r.problem(unread(c.Err))
-	case !c.Found, c.SetupPending:
-		r.line(what + " The first check has not finished yet.")
-	default:
-		r.line(what + " The last check finished at " + at(c.FinishedAt) + ".")
+	if rs.Err != nil {
+		r.problem(unread(rs.Err))
+		return r
 	}
-	if p, _ := catchUpProblem(c, started, now); p != "" {
-		r.problem(p)
-	}
-	overdue, _ := looksProblem(l, started, now)
-	switch {
-	case l.Err != nil:
-		r.problem("PullCue could not check which repositories are still to be looked at: " + l.Err.Error())
-	case len(overdue) > 0:
-		for _, p := range overdue {
-			r.problem(p)
+	what := "Every " + waited(RoundEvery) + " PullCue asks GitHub which pull requests changed, to find what a missed webhook would have told it."
+	var oldest time.Time
+	finished := 0
+	for _, a := range rs.Accounts {
+		if a.Suspended || a.NotYet {
+			continue
 		}
-	case l.Waiting > 0:
-		r.line(looksWaiting(l) + ".")
+		finished++
+		if oldest.IsZero() || a.Since.Before(oldest) {
+			oldest = a.Since
+		}
+	}
+	unlisted, _ := unlisted(rs, started, now)
+	switch {
+	case finished == 1:
+		what += " It last finished at " + at(oldest) + "."
+	case finished > 1:
+		what += " It has done so for every account since " + at(oldest) + "."
+	case !rs.Listed && unlisted == "":
+		what += " It has just started and has not finished yet."
+	}
+	r.line(what)
+	if unlisted != "" {
+		r.problem(unlisted)
+	}
+	for _, a := range rs.Accounts {
+		unasked, _ := unasked(a, started, now)
+		switch {
+		case a.Suspended:
+			r.line("PullCue does not ask about " + a.Login + ", because the installation there is suspended.")
+			continue
+		case unasked != "":
+			r.problem(unasked)
+		case !a.HeldUntil.IsZero():
+			r.line(held(a))
+		case a.NotYet:
+			r.line("PullCue has not finished asking about " + a.Login + " for the first time yet.")
+		}
+		stuck, _ := stuck(a, started, now)
+		switch {
+		case stuck != "":
+			r.problem(stuck + " It keeps trying, and the log says what fails.")
+		case a.Failing > 0:
+			r.line(notUpToDate(a) + " It keeps trying.")
+		}
+	}
+	if rs.Told > 0 {
+		r.line("Since it started, PullCue has told people of " + count(rs.Told, "change", "changes") + " that it found this way.")
 	}
 	return r
 }
@@ -532,7 +559,7 @@ func notificationsRow(q Queue, started, now time.Time) row {
 		if q.Held == 1 {
 			held = "1 late notification is"
 		}
-		r.line(held + " held back until " + at(q.HeldUntil) + " at the latest, while PullCue catches up after an outage.")
+		r.line(held + " held back until " + at(q.HeldUntil) + " at the latest, while PullCue catches up.")
 	}
 	for _, t := range q.Troubles {
 		text := "PullCue has not been able to send to " + t.Service + " since " + at(t.Since) + ", and keeps trying."

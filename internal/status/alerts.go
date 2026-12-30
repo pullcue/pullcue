@@ -36,10 +36,11 @@ const (
 )
 
 const (
-	// CatchUpStale is how long may go by without a finished catch-up pass, and how
-	// long a repository may wait to be looked at, before that is a problem. It is
-	// four of catch-up's intervals.
-	CatchUpStale = time.Hour
+	// RoundEvery is how often PullCue asks GitHub what changed.
+	RoundEvery = 5 * time.Minute
+	// RoundsStale is how long it may fail to finish that for an account, and how long it
+	// may fail at a pull request, before that is a problem.
+	RoundsStale = time.Hour
 	// SocketDownFor is how long a copy's socket must have been without a
 	// connection before that is a problem.
 	SocketDownFor = 10 * time.Minute
@@ -47,18 +48,17 @@ const (
 	// UsualWait is how long most problems must last, so that one that comes
 	// and goes is not told of.
 	UsualWait = 7*time.Minute + 30*time.Second
-	// WebhooksWait is how long webhooks must be failing. It is longer than
-	// one of catch-up's intervals, so that after a retry that failed, or
-	// webhooks missed while PullCue was stopped, the next pass has had its
-	// chance.
+	// WebhooksWait is how long webhooks must be failing. It is longer than the
+	// 15 minutes between two requests to GitHub to send the newest webhook again, so
+	// that one that failed for another reason has been sent once more by then.
 	WebhooksWait = 17*time.Minute + 30*time.Second
 )
 
 // seeGuide is the last line of an alert that does not name the page itself.
 const seeGuide = "See https://pullcue.dev/docs/installation/troubleshooting/."
 
-// suspendedShown is how many suspended installations an alert names.
-const suspendedShown = 10
+// linesShown is how many installations or accounts an alert has a line for.
+const linesShown = 10
 
 // Alert is a problem that whoever runs PullCue should be told of.
 type Alert struct {
@@ -104,7 +104,7 @@ var kinds = []kind{
 	{KeyWebhooks, LevelError, "Webhooks are failing", WebhooksWait, judgeWebhooks},
 	{KeySlackInstall, LevelWarning, "The Slack App is not set up as this release needs", UsualWait, judgeSlackInstall},
 	{KeySlackWorkspaces, LevelError, "The Slack App has been added to no workspace", UsualWait, judgeSlackWorkspaces},
-	{KeyCatchUp, LevelWarning, "PullCue has not caught up on missed webhooks", 0, judgeCatchUp},
+	{KeyCatchUp, LevelWarning, "PullCue cannot ask GitHub what changed", 0, judgeRounds},
 }
 
 // socketKind is the problem SocketAlert judges.
@@ -199,10 +199,7 @@ func judgeSuspended(m moment) ([]string, bool) {
 			s = append(s, suspended(m.Installations.place(i)))
 		}
 	}
-	if more := len(s) - suspendedShown; more > 0 {
-		s = append(s[:suspendedShown], fmt.Sprintf("And %d more.", more))
-	}
-	return s, m.Installations.Err == nil
+	return shortened(s), m.Installations.Err == nil
 }
 
 func judgeIgnored(m moment) ([]string, bool) {
@@ -210,12 +207,12 @@ func judgeIgnored(m moment) ([]string, bool) {
 }
 
 // judgeWebhooks finds a problem when webhooks are failing and the failures
-// are lasting (see Webhooks.Lasting). Failures that catch-up has not yet
-// tried to put right, such as those made while PullCue was stopped, settle
-// nothing: they neither raise an alert nor end one. Nor do those from before
-// PullCue's first start, which setup mode refused. Nor does a log with no
-// failure and nothing accepted either. GitHub drops each attempt after 3 days,
-// so on a quiet deployment that is how a lasting failure comes to look.
+// are lasting (see Webhooks.Lasting). Those of webhooks that GitHub has not sent
+// again yet, such as those made while PullCue was stopped, settle nothing: they neither
+// raise an alert nor end one. Nor do those from before PullCue's first start, which setup
+// mode refused. Nor does a log with no failure and nothing accepted either. GitHub drops
+// each attempt after 3 days, so on a quiet deployment that is how a lasting failure comes
+// to look.
 func judgeWebhooks(m moment) ([]string, bool) {
 	w := m.Webhooks
 	if w.Err != nil {
@@ -228,7 +225,7 @@ func judgeWebhooks(m moment) ([]string, bool) {
 		return nil, false
 	}
 	d := w.FailingNewest
-	if w.refusedInSetup(d, m.CatchUp) {
+	if w.refusedInSetup(d, m.FirstStart) {
 		return nil, false
 	}
 	first := fmt.Sprintf("PullCue has not accepted GitHub's last %d webhooks, the first of them at %s. %s", w.Failing, at(w.FailingSince), latestFailed(d))
@@ -267,16 +264,37 @@ func judgeSlackWorkspaces(m moment) ([]string, bool) {
 	return some(noWorkspace(m.Slack)), m.Slack.Err == nil && m.Slack.WorkspacesErr == nil
 }
 
-// judgeCatchUp finds a problem when no pass has finished lately, or when a
-// repository has waited for too long to be looked at, and says both if both hold.
-// Each stands whether or not the other is known, but there is no problem only if both
-// are known not to be there. A copy that has just started may not know of either, and
-// an alert is not over because PullCue was restarted: see stale.
-func judgeCatchUp(m moment) ([]string, bool) {
-	checks, checksKnown := catchUpProblem(m.CatchUp, m.started, m.now)
-	looks, looksKnown := looksProblem(m.Looks, m.started, m.now)
-	lines := append(some(checks), looks...)
-	return lines, len(lines) > 0 || checksKnown && looksKnown
+// judgeRounds finds a problem when PullCue has not finished asking GitHub about an account
+// for too long, or has failed for too long at a pull request there. A problem at one
+// account stands whether or not the others are known, but there is no problem only if none
+// has one. A copy that has just started may not know, and an alert is not over because
+// PullCue was restarted: see stale.
+func judgeRounds(m moment) ([]string, bool) {
+	if m.Rounds.Err != nil {
+		return nil, false
+	}
+	var lines []string
+	known := true
+	add := func(problem string, sure bool) {
+		lines, known = append(lines, some(problem)...), known && sure
+	}
+	add(unlisted(m.Rounds, m.started, m.now))
+	for _, a := range m.Rounds.Accounts {
+		add(unasked(a, m.started, m.now))
+		add(stuck(a, m.started, m.now))
+	}
+	if len(lines) == 0 {
+		return nil, known
+	}
+	return append(shortened(lines), "Until this works again, people may not be told of changes there. PullCue keeps trying, and the log says what fails."), true
+}
+
+// shortened gives the first of an alert's lines, and says how many more there are.
+func shortened(lines []string) []string {
+	if more := len(lines) - linesShown; more > 0 {
+		return append(lines[:linesShown], fmt.Sprintf("And %d more.", more))
+	}
+	return lines
 }
 
 // some is a list of the sentence, or of nothing if it is empty.

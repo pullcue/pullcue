@@ -64,6 +64,7 @@ func testApp(t *testing.T) *App {
 func testAppOn(t *testing.T, gh *githubapp.App) *App {
 	t.Helper()
 	cfg := config.Config{StoreURL: "mem:"}
+	cfg.GitHub.AppID = 1
 	cfg.GitHub.WebhookSecret = config.NewSecret(testSecret)
 	cfg.GitHub.ClientSecret = config.NewSecret("test-client-secret")
 	a, err := buildOver(t, cfg, quietLog(), "dev", gh, NewSlackClient(cfg))

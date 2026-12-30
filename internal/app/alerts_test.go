@@ -25,19 +25,18 @@ import (
 	"github.com/pullcue/pullcue/internal/chat/chattest"
 	"github.com/pullcue/pullcue/internal/config"
 	"github.com/pullcue/pullcue/internal/githubapp"
-	"github.com/pullcue/pullcue/internal/poll"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/status"
 	"github.com/pullcue/pullcue/internal/store"
 )
 
-// goodFacts are facts with nothing wrong: a webhook was accepted, and a
-// catch-up pass finished at the given time.
+// goodFacts are facts with nothing wrong: a webhook was accepted, and PullCue finished
+// asking GitHub what changed at the given time.
 func goodFacts(finished time.Time) status.Facts {
 	return status.Facts{
 		Installations: status.Installations{List: []status.Installation{{Account: "acme"}}},
 		Webhooks:      status.Webhooks{Sent: 1, Accepted: 1, Proven: true},
-		CatchUp:       status.CatchUp{Found: true, FinishedAt: finished},
+		Rounds:        status.Rounds{Listed: true, Accounts: []status.Account{{Login: "acme", Since: finished}}},
 	}
 }
 
@@ -79,13 +78,12 @@ func TestReading(t *testing.T) {
 		{"Slack unread", func(f *status.Facts) { f.Slack.Err = down }, old, nil, []string{status.KeySlackInstall, status.KeySlackWorkspaces}, false},
 		{"the workspaces unread", func(f *status.Facts) { f.Slack.OrgLevel, f.Slack.WorkspacesErr = true, down }, old,
 			nil, []string{status.KeySlackWorkspaces}, false},
-		{"the repositories to look at unread", func(f *status.Facts) { f.Looks = status.Looks{Err: down} }, old, nil, []string{status.KeyCatchUp}, false},
-		{"a repository to look at for long", func(f *status.Facts) { f.Looks = status.Looks{Waiting: 1, Oldest: old} }, old, []string{status.KeyCatchUp}, nil, true},
-		{"a repository to look at for long, for a young copy", func(f *status.Facts) { f.Looks = status.Looks{Waiting: 1, Oldest: old} }, young, nil, []string{status.KeyCatchUp}, false},
-		{"the catch-up record unread", func(f *status.Facts) { f.CatchUp = status.CatchUp{Err: down} }, old, nil, []string{status.KeyCatchUp}, false},
-		{"no pass for long", func(f *status.Facts) { f.CatchUp = status.CatchUp{} }, old, []string{status.KeyCatchUp}, nil, true},
-		{"no pass for long, for a young copy", func(f *status.Facts) { f.CatchUp = status.CatchUp{} }, young, nil, []string{status.KeyCatchUp}, false},
-		{"a young copy, and webhooks not yet lasting", func(f *status.Facts) { f.CatchUp, f.Webhooks.Failing = status.CatchUp{}, 1 }, young,
+		{"the rounds unread", func(f *status.Facts) { f.Rounds = status.Rounds{Err: down} }, old, nil, []string{status.KeyCatchUp}, false},
+		{"no round for long", func(f *status.Facts) { f.Rounds.Accounts[0].Since = old }, old, []string{status.KeyCatchUp}, nil, true},
+		{"no round for long, for a young copy", func(f *status.Facts) { f.Rounds.Accounts[0].Since = old }, young, nil, []string{status.KeyCatchUp}, false},
+		{"a pull request that fails for long", func(f *status.Facts) { f.Rounds.Accounts[0].Failing, f.Rounds.Accounts[0].FailingSince = 1, old }, old,
+			[]string{status.KeyCatchUp}, nil, true},
+		{"a young copy, and webhooks not yet lasting", func(f *status.Facts) { f.Rounds.Accounts[0].Since, f.Webhooks.Failing = old, 1 }, young,
 			nil, []string{status.KeyWebhooks, status.KeyCatchUp}, false},
 	}
 	for _, tt := range tests {
@@ -307,9 +305,8 @@ func (s *deadlineStore) Get(ctx context.Context, key string) (store.Record, erro
 	return s.Store.Get(ctx, key)
 }
 
-// A check reads the delivery log, Slack and the catch-up record as well as
-// the GitHub App, each with a limit, and judges them from when the copy
-// started.
+// A check reads the delivery log, Slack, the catch-up record and the rounds as well as
+// the GitHub App, each with a limit, and judges them from when the copy started.
 func TestACheckReadsEveryFact(t *testing.T) {
 	gh := ownedAppOn(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -347,11 +344,8 @@ func TestACheckReadsEveryFact(t *testing.T) {
 	if err := a.Records.PutCatchUp(t.Context(), records.CatchUp{ReadTo: started.Add(-time.Hour), FinishedAt: started.Add(-time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Records.AddMissed(t.Context(), 7, 1, []time.Time{started}, started); err != nil {
-		t.Fatal(err)
-	}
-	// A copy that had just started could not tell about catch-up.
-	a.now = func() time.Time { return started.Add(status.CatchUpStale + time.Minute) }
+	// A copy that had just started could not tell about the rounds.
+	a.now = func() time.Time { return started.Add(status.RoundsStale + time.Minute) }
 
 	r := a.Alerts.Deployment(t.Context())
 	var present []string
@@ -361,8 +355,8 @@ func TestACheckReadsEveryFact(t *testing.T) {
 	if want := []string{status.KeyWebhooks, status.KeySlackInstall, status.KeyCatchUp}; !slices.Equal(present, want) || len(r.Unknown) > 0 || !r.Whole {
 		t.Errorf("present %v, unknown %v, whole %v; want %v, none and true", present, r.Unknown, r.Whole, want)
 	}
-	if n := len(r.Present); n == 0 || !strings.Contains(strings.Join(r.Present[n-1].Lines, "\n"), "PullCue missed webhooks from 1 repository,") {
-		t.Errorf("the last problem does not name the repository that waits: %+v", r.Present)
+	if n := len(r.Present); n == 0 || !strings.Contains(strings.Join(r.Present[n-1].Lines, "\n"), "PullCue started at "+started.UTC().Format("2006-01-02 15:04:05 UTC")+" and has not been able to read since then") {
+		t.Errorf("the last problem does not say that this copy has made no round: %+v", r.Present)
 	}
 	if reads.left <= 0 || reads.left > 5*time.Second {
 		t.Errorf("a fact may take %v to read, want at most 5 seconds", reads.left)
@@ -503,9 +497,9 @@ func wantAlerts(t *testing.T, platform *chattest.Fake, when string, want ...stri
 	}
 }
 
-// On a quiet deployment that stays broken, catch-up gives up after a day, and
-// GitHub drops the last attempt 3 days after that. The alert stays open until
-// a webhook is accepted, and there is no second one.
+// On a deployment that stays broken, GitHub drops each attempt after 3 days, and the log
+// may come to have none. The alert stays open until a webhook is accepted, and there is no
+// second one.
 func TestWebhooksAlertOutlivesTheLog(t *testing.T) {
 	var (
 		start    = time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
@@ -590,156 +584,66 @@ func TestWebhooksAlertOutlivesTheLog(t *testing.T) {
 	wantAlerts(t, platform, "after an accepted webhook", "✅ Resolved: Webhooks are failing")
 }
 
-// Catch-up that is not finishing is judged partly from when a copy started,
-// so a copy that has just started cannot tell. Restarts neither end its alert
-// nor repeat it.
-func TestCatchUpAlertOverRestarts(t *testing.T) {
-	var (
-		now      = time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
-		finished = now
-		db       = records.New(store.NewMemory())
-		platform = &chattest.Fake{}
-	)
-	// run runs a copy for a while. It starts at the time it is.
-	run := func(d time.Duration) {
-		t.Helper()
-		r := factsRunner(db, platform, func() status.Facts { return goodFacts(finished) }, now, func() time.Time { return now })
-		if err := r.Check(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		for end := now.Add(d); now.Before(end); {
-			now = now.Add(alerts.Interval)
-			if err := r.TimedCheck(t.Context()); err != nil {
-				t.Fatal(err)
+// The rounds are judged partly from when a copy started, so a copy that has just started
+// cannot tell whether they finish. Restarts neither end the alert nor repeat it, and it is
+// over once they do. The same goes for a pull request that fails.
+func TestRoundsAlertOverRestarts(t *testing.T) {
+	for name, facts := range map[string]func(good time.Time) status.Facts{
+		"no round finishes": goodFacts,
+		"a pull request fails": func(good time.Time) status.Facts {
+			f := goodFacts(good.Add(1000 * time.Hour))
+			if !good.IsZero() {
+				f.Rounds.Accounts[0].Failing, f.Rounds.Accounts[0].FailingSince = 1, good
 			}
-		}
-	}
-	want := func(when string, messages ...string) {
-		t.Helper()
-		wantAlerts(t, platform, when, messages...)
-	}
-
-	const open = "⚠️ Warning: PullCue has not caught up on missed webhooks"
-	run(2 * time.Hour)
-	want("after two hours with no pass", open)
-	for range 4 {
-		now = now.Add(time.Minute)
-		run(50 * time.Minute)
-		want("after a restart", open)
-	}
-	now = now.Add(time.Minute)
-	run(3 * time.Hour)
-	want("after a long run", open)
-	if n := len(platform.CallsOf(chattest.OpEdit)); n != 0 {
-		t.Errorf("%d edits of an open alert", n)
-	}
-
-	now = now.Add(catchup.Interval)
-	finished = now
-	run(15 * time.Minute)
-	want("after a pass", "✅ Resolved: PullCue has not caught up on missed webhooks")
-}
-
-// The alert comes an hour after a repository began to wait for its look. It stays
-// while the looks fail, over an addition and over a restart, and ends when the look is
-// given up.
-func TestAlertForARepositoryToLookAt(t *testing.T) {
-	var (
-		start    = time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
-		now      = start
-		db       = records.New(store.NewMemory())
-		platform = &chattest.Fake{}
-		a        = &App{Records: db, Looker: catchup.NewLooker(catchup.LookerDeps{Records: db, Allowances: poll.NewAllowances(), Now: func() time.Time { return now }})}
-	)
-	// copyOf is a copy that starts at the time it is.
-	copyOf := func() *alerts.Runner {
-		return factsRunner(db, platform, func() status.Facts {
-			f := goodFacts(now)
-			f.Looks = a.lookFacts(t.Context())
 			return f
-		}, now, func() time.Time { return now })
-	}
-	r := copyOf()
-	// claimed gives the record that waits, claimed by a copy that looks.
-	claimed := func() records.Look {
-		t.Helper()
-		looks, _, err := db.Looks(t.Context())
-		if err != nil || len(looks) != 1 {
-			t.Fatalf("%d repositories wait, %v; want one", len(looks), err)
-		}
-		l, ok, err := db.ClaimLook(t.Context(), looks[0], "a", now)
-		if err != nil || !ok {
-			t.Fatalf("not claimed: %v", err)
-		}
-		return l
-	}
-	missed := func() {
-		t.Helper()
-		if _, err := db.AddMissed(t.Context(), 7, 1, []time.Time{now.Add(-2 * time.Minute)}, now); err != nil {
-			t.Fatal(err)
-		}
-	}
-	runTo := func(after time.Duration, each func()) {
-		t.Helper()
-		for now.Before(start.Add(after)) {
-			now = now.Add(alerts.Interval)
-			if each != nil {
-				each()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var (
+				now      = time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+				current  = facts(now)
+				db       = records.New(store.NewMemory())
+				platform = &chattest.Fake{}
+			)
+			// run runs a copy for a while. It starts at the time it is.
+			run := func(d time.Duration) {
+				t.Helper()
+				r := factsRunner(db, platform, func() status.Facts { return current }, now, func() time.Time { return now })
+				if err := r.Check(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				for end := now.Add(d); now.Before(end); {
+					now = now.Add(alerts.Interval)
+					if err := r.TimedCheck(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+				}
 			}
-			if err := r.TimedCheck(t.Context()); err != nil {
-				t.Fatal(err)
+			want := func(when string, messages ...string) {
+				t.Helper()
+				wantAlerts(t, platform, when, messages...)
 			}
-		}
-	}
-	fails := func() {
-		if err := db.FailLook(t.Context(), claimed(), 0, now); err != nil {
-			t.Fatal(err)
-		}
-	}
 
-	const title = "PullCue has not caught up on missed webhooks"
-	missed()
-	runTo(time.Hour, fails)
-	wantAlerts(t, platform, "after an hour")
-	runTo(time.Hour+alerts.Interval, fails)
-	wantAlerts(t, platform, "after more than an hour", "⚠️ Warning: "+title)
-	missed()
-	runTo(10*time.Hour, fails)
-	wantAlerts(t, platform, "while the looks fail", "⚠️ Warning: "+title)
-	if n := len(platform.CallsOf(chattest.OpEdit)); n != 0 {
-		t.Errorf("%d edits of an open alert", n)
-	}
+			const open = "⚠️ Warning: PullCue cannot ask GitHub what changed"
+			run(time.Hour)
+			want("after an hour")
+			run(2 * time.Hour)
+			want("after two more", open)
+			for range 4 {
+				now = now.Add(time.Minute)
+				run(50 * time.Minute)
+				want("after a restart", open)
+			}
+			now = now.Add(time.Minute)
+			run(3 * time.Hour)
+			want("after a long run", open)
+			if n := len(platform.CallsOf(chattest.OpEdit)); n != 0 {
+				t.Errorf("%d edits of an open alert", n)
+			}
 
-	// PullCue is restarted. The alert stays, and there is no second one.
-	start = now
-	r = copyOf()
-	check := func() {
-		t.Helper()
-		if err := r.Check(t.Context()); err != nil {
-			t.Fatal(err)
-		}
+			current = goodFacts(now)
+			run(15 * time.Minute)
+			want("once it works", "✅ Resolved: PullCue cannot ask GitHub what changed")
+		})
 	}
-	check()
-	runTo(50*time.Minute, fails)
-	wantAlerts(t, platform, "after a restart", "⚠️ Warning: "+title)
-	if n := len(platform.CallsOf(chattest.OpEdit)); n != 0 {
-		t.Errorf("%d edits of an open alert after a restart", n)
-	}
-	if ended, err := db.EndLook(t.Context(), claimed()); err != nil || !ended {
-		t.Fatalf("ended %v, %v", ended, err)
-	}
-	runTo(65*time.Minute, nil)
-	wantAlerts(t, platform, "once the look is given up", "✅ Resolved: "+title)
-
-	// PullCue is stopped for five hours in the middle of a catch-up. The next copy has an
-	// hour before it says so.
-	missed()
-	now = now.Add(5 * time.Hour)
-	start = now
-	r = copyOf()
-	check()
-	runTo(time.Hour, fails)
-	wantAlerts(t, platform, "an hour after a stop", "✅ Resolved: "+title)
-	runTo(time.Hour+alerts.Interval, fails)
-	wantAlerts(t, platform, "more than an hour after a stop", "✅ Resolved: "+title, "⚠️ Warning: "+title)
 }

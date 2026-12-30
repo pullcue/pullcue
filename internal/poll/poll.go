@@ -88,6 +88,7 @@ type Poller struct {
 	passes     Passes
 	allowances *Allowances
 	app        int64
+	upToDate   func(time.Time)
 	now        func() time.Time
 	log        *slog.Logger
 	// id names this copy of PullCue in the claim of a round.
@@ -120,13 +121,15 @@ type Deps struct {
 	Allowances *Allowances
 	// App is the ID of the GitHub App as which PullCue runs.
 	App int64
-	Now func() time.Time
-	Log *slog.Logger
+	// UpToDate, if set, is told at the end of each run up to when PullCue is up to date.
+	UpToDate func(time.Time)
+	Now      func() time.Time
+	Log      *slog.Logger
 }
 
 // NewPoller returns a Poller.
 func NewPoller(d Deps) *Poller {
-	return &Poller{db: d.Records, github: d.GitHub, passes: d.Passes, allowances: d.Allowances, app: d.App, now: d.Now, log: d.Log,
+	return &Poller{db: d.Records, github: d.GitHub, passes: d.Passes, allowances: d.Allowances, app: d.App, upToDate: d.UpToDate, now: d.Now, log: d.Log,
 		id: rand.Text(), told: map[int64]WaitError{}, said: map[string]bool{}, nothing: map[records.PRRef]answer{}, merges: map[records.PRRef]merge{}}
 }
 
@@ -177,6 +180,9 @@ func (p *Poller) Run(ctx context.Context) error {
 		if err := p.compareInstallation(ctx, r); err != nil {
 			errs = append(errs, fmt.Errorf("writing the record of rounds of the installation %d: %w", r.Installation, err))
 		}
+	}
+	if err := p.report(ctx); err != nil {
+		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }

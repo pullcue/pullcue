@@ -34,7 +34,7 @@ const (
 	// may take it over.
 	roundClaimLife = 3 * time.Minute
 	// maxFailing is how many pull requests that fail a record has at most. They are
-	// less than 300 bytes each, and a Firestore document can have 1 MiB.
+	// less than 350 bytes each, and a Firestore document can have 1 MiB.
 	maxFailing = 1000
 )
 
@@ -85,6 +85,9 @@ type Rounds struct {
 // Begun reports whether a round has begun since the record was made.
 func (r Rounds) Begun() bool { return !r.BeganAt.Equal(r.FinishedAt) }
 
+// Finished reports whether a round has finished since the record was made.
+func (r Rounds) Finished() bool { return !r.FinishedAt.Equal(r.FinishedStart) }
+
 // FailingPR is a pull request whose work failed when a round last did it. Each round
 // tries it again, whether or not GitHub says that it was updated.
 type FailingPR struct {
@@ -96,8 +99,10 @@ type FailingPR struct {
 	// A later round dates what it finds at this pull request at the same time, so that
 	// it is told as late as it is.
 	Happened time.Time `json:"happened"`
-	// Fails counts the rounds at which it failed.
-	Fails int `json:"fails"`
+	// Since is when the round of the first failure began, and Fails counts the rounds at
+	// which it failed.
+	Since time.Time `json:"since"`
+	Fails int       `json:"fails"`
 }
 
 // failing gives the place of a pull request in Failing, or -1 if it is not there.
@@ -129,7 +134,7 @@ func (r *Rounds) NoteFailure(ref PRRef, name string, happened time.Time) (fails 
 			return 0
 		}
 		i = len(r.Failing)
-		r.Failing = append(r.Failing, FailingPR{Repository: ref.Repository, Number: ref.Number, Happened: happened.UTC()})
+		r.Failing = append(r.Failing, FailingPR{Repository: ref.Repository, Number: ref.Number, Happened: happened.UTC(), Since: r.BeganAt})
 	}
 	f := &r.Failing[i]
 	f.Name = name

@@ -40,9 +40,8 @@ func (j judged) state(key string) string {
 
 var errRead = errors.New("context deadline exceeded")
 
-// failing are facts in which two webhooks are failing, and catch-up has not
-// put them right. The newest attempt of all is a ping, which is not among
-// them.
+// failing are facts in which two webhooks are failing, and sending one of them again has
+// not helped. The newest attempt of all is a ping, which is not among them.
 func failing(f *Facts) {
 	f.Webhooks = Webhooks{Sent: 6, Accepted: 3, Proven: true,
 		Newest:  Delivery{At: drawn.Add(-time.Minute), Event: "ping", Outcome: "failed to connect to host", Code: 502},
@@ -50,6 +49,9 @@ func failing(f *Facts) {
 		FailingNewest: Delivery{At: drawn.Add(-5 * time.Minute), Event: "pull_request", Action: "opened", Outcome: "Service Unavailable", Code: 503},
 		Lasting:       true}
 }
+
+// untilThen is what an alert about the rounds says of what follows.
+const untilThen = "Until this works again, people may not be told of changes there. PullCue keeps trying, and the log says what fails."
 
 func TestNothingWrong(t *testing.T) {
 	if present, unknown := Alerts(healthy(), started, drawn); len(present) > 0 || len(unknown) > 0 {
@@ -109,24 +111,28 @@ var presentCases = []struct {
 	{"no workspace", KeySlackWorkspaces, func(f *Facts) { f.Slack = Slack{OrgLevel: true, Grid: true, Bot: "PullCue"} },
 		LevelError, "The Slack App has been added to no workspace", UsualWait,
 		[]string{"Nobody can use PullCue yet, because the Slack App has not been added to a workspace. An Org Admin adds it to each workspace that should have it.", seeGuide}},
-	{"catch-up", KeyCatchUp, func(f *Facts) { f.CatchUp.FinishedAt = started.Add(-time.Hour) },
-		LevelWarning, "PullCue has not caught up on missed webhooks", 0,
-		[]string{"No check for missed webhooks has finished since 2026-12-17 08:00:00 UTC, so PullCue may have missed webhooks without knowing it. The log says why no check has finished.", seeGuide}},
-	{"catch-up, no record", KeyCatchUp, func(f *Facts) { f.CatchUp = CatchUp{} },
-		LevelWarning, "PullCue has not caught up on missed webhooks", 0,
-		[]string{"No check for missed webhooks has finished since PullCue started at 2026-12-17 09:00:00 UTC, so PullCue may have missed webhooks without knowing it. The log says why no check has finished.", seeGuide}},
-	{"a repository to look at", KeyCatchUp, func(f *Facts) { f.Looks = Looks{Waiting: 1, Oldest: started} },
-		LevelWarning, "PullCue has not caught up on missed webhooks", 0,
-		[]string{"PullCue missed webhooks from 1 repository, and has not finished looking at what changed there. The repository has been waiting since 2026-12-17 09:00:00 UTC, so some notifications may not have been sent.",
-			"PullCue keeps trying. If a try has failed, the log says why.", seeGuide}},
-	{"both reasons", KeyCatchUp, func(f *Facts) {
-		f.CatchUp.FinishedAt = started
-		f.Looks = Looks{Waiting: 2, Oldest: started, HeldUntil: drawn.Add(time.Minute)}
+	{"an account's rounds", KeyCatchUp, func(f *Facts) { f.Rounds.Accounts[0].Since = started.Add(-time.Hour) },
+		LevelWarning, "PullCue cannot ask GitHub what changed", 0,
+		[]string{"PullCue has not finished asking GitHub what changed in acme since 2026-12-17 08:00:00 UTC.", untilThen, seeGuide}},
+	{"an account at GitHub's limit", KeyCatchUp, func(f *Facts) {
+		f.Rounds.Accounts[1].Since, f.Rounds.Accounts[1].HeldUntil = started, drawn.Add(time.Minute)
 	},
-		LevelWarning, "PullCue has not caught up on missed webhooks", 0,
-		[]string{"No check for missed webhooks has finished since 2026-12-17 09:00:00 UTC, so PullCue may have missed webhooks without knowing it. The log says why no check has finished.",
-			"PullCue missed webhooks from 2 repositories, and has not finished looking at what changed there. The first of them has been waiting since 2026-12-17 09:00:00 UTC, so some notifications may not have been sent.",
-			"GitHub limits how many calls PullCue can make for that repository's account, so PullCue waits until 2026-12-17 10:01:00 UTC before it goes on there.", seeGuide}},
+		LevelWarning, "PullCue cannot ask GitHub what changed", 0,
+		[]string{"PullCue has not finished asking GitHub what changed in octocat since 2026-12-17 09:00:00 UTC. " +
+			"GitHub limits how many calls PullCue can make for octocat, so PullCue waits until 2026-12-17 10:01:00 UTC before it asks again.", untilThen, seeGuide}},
+	{"a pull request that fails", KeyCatchUp, func(f *Facts) { f.Rounds.Accounts[0].Failing, f.Rounds.Accounts[0].FailingSince = 1, started },
+		LevelWarning, "PullCue cannot ask GitHub what changed", 0,
+		[]string{"PullCue has not been able to check 1 pull request in acme since 2026-12-17 09:00:00 UTC.", untilThen, seeGuide}},
+	{"both reasons, and another account", KeyCatchUp, func(f *Facts) {
+		f.Rounds.Accounts = []Account{{Login: "acme", Since: started, Failing: 3, FailingSince: started}, {Login: "octocat", Since: started}, {Login: "beta", Since: drawn}}
+	},
+		LevelWarning, "PullCue cannot ask GitHub what changed", 0,
+		[]string{"PullCue has not finished asking GitHub what changed in acme since 2026-12-17 09:00:00 UTC.",
+			"PullCue has not been able to check 3 pull requests in acme since 2026-12-17 09:00:00 UTC.",
+			"PullCue has not finished asking GitHub what changed in octocat since 2026-12-17 09:00:00 UTC.", untilThen, seeGuide}},
+	{"the accounts not known", KeyCatchUp, func(f *Facts) { f.Rounds = Rounds{} },
+		LevelWarning, "PullCue cannot ask GitHub what changed", 0,
+		[]string{"PullCue started at 2026-12-17 09:00:00 UTC and has not been able to read since then which accounts the GitHub App is installed on.", untilThen, seeGuide}},
 }
 
 func TestAlertsPresent(t *testing.T) {
@@ -158,8 +164,7 @@ func TestAlertsPresent(t *testing.T) {
 }
 
 // The page and the alerts agree: what raises an alert is a problem on the
-// page too. The two with a clock of their own are left out, since the page
-// need not show them at the moment they are raised.
+// page too. The rounds have a clock of their own, and TestMissedWebhooks draws them.
 func TestAlertsShowOnThePage(t *testing.T) {
 	for _, tt := range presentCases {
 		if tt.key == KeyCatchUp {
@@ -194,8 +199,7 @@ func TestAlertsUnknown(t *testing.T) {
 		{"installations", func(f *Facts) { f.Installations = Installations{Err: errRead} },
 			[]string{KeyGitHubInstallations, KeyGitHubSuspended, KeyGitHubIgnored}},
 		{"delivery log", func(f *Facts) { f.Webhooks = Webhooks{Err: errRead} }, []string{KeyWebhooks}},
-		{"catch-up record", func(f *Facts) { f.CatchUp = CatchUp{Err: errRead} }, []string{KeyCatchUp}},
-		{"repositories to look at", func(f *Facts) { f.CatchUp.FinishedAt, f.Looks = started.Add(CatchUpStale), Looks{Err: errRead} }, []string{KeyCatchUp}},
+		{"rounds", func(f *Facts) { f.Rounds = Rounds{Err: errRead} }, []string{KeyCatchUp}},
 		{"Slack", func(f *Facts) { f.Slack = Slack{Err: errRead} }, []string{KeySlackInstall, KeySlackWorkspaces}},
 		{"workspaces", func(f *Facts) { f.Slack.OrgLevel, f.Slack.WorkspacesErr = true, errRead }, []string{KeySlackWorkspaces}},
 	}
@@ -203,8 +207,8 @@ func TestAlertsUnknown(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			f := healthy()
 			tt.spoil(&f)
-			// Late enough that a catch-up record read as empty would be stale.
-			j := judgeAt(f, started.Add(CatchUpStale+time.Minute))
+			// Late enough that rounds read as none would be a problem.
+			j := judgeAt(f, started.Add(RoundsStale+time.Minute))
 			if !slices.Equal(j.unknown, tt.unknown) {
 				t.Errorf("unknown %v, want %v", j.unknown, tt.unknown)
 			}
@@ -217,35 +221,46 @@ func TestAlertsUnknown(t *testing.T) {
 	}
 }
 
-// Each of the two reasons for the alert that PullCue has not caught up stands by itself.
-// Neither is over because the other is not there, or could not be read.
-func TestTheReasonsForCatchUp(t *testing.T) {
-	now := started.Add(CatchUpStale)
-	recent, stale := CatchUp{Found: true, FinishedAt: now}, CatchUp{Found: true, FinishedAt: started.Add(-time.Second)}
-	overdue, fresh := Looks{Waiting: 1, Oldest: started.Add(-time.Minute)}, Looks{Waiting: 1, Oldest: started}
+// The rounds of each account and each pull request that fails count by themselves. The
+// alert is over only once none is a problem, and a copy that has run for less than an hour
+// cannot tell of a problem that began before it.
+func TestAlertsRounds(t *testing.T) {
+	now := started.Add(RoundsStale)
+	fresh, late := now.Add(-RoundsStale), now.Add(-RoundsStale-time.Second)
 	young, old := started, started.Add(-time.Second)
+	fine := Account{Login: "acme", Since: now}
+	overdue := Account{Login: "beta", Since: late}
+	failing := Account{Login: "beta", Since: now, Failing: 1, FailingSince: late}
+	with := func(accounts ...Account) Rounds { return Rounds{Listed: true, Accounts: accounts} }
 	tests := []struct {
 		name    string
-		c       CatchUp
-		l       Looks
+		rounds  Rounds
 		started time.Time
 		want    string
 	}{
-		{"neither", recent, Looks{}, old, "absent"},
-		{"an hour's wait", recent, fresh, old, "absent"},
-		{"more than an hour's", recent, overdue, old, "present"},
-		{"more than an hour's, for a copy that has run for an hour", recent, overdue, young, "unknown"},
-		{"more than an hour's, for a copy that has just started", recent, overdue, now, "unknown"},
-		{"nothing wrong, for a copy that has just started", recent, fresh, now, "absent"},
-		{"more than an hour's, with the checks unread", CatchUp{Err: errRead}, overdue, old, "present"},
-		{"no check, with the repositories unread", stale, Looks{Err: errRead}, old, "present"},
-		{"nothing wrong with the repositories, for a copy that cannot tell of the checks", stale, fresh, young, "unknown"},
-		{"nothing wrong with the checks, and the repositories unread", recent, Looks{Err: errRead}, old, "unknown"},
+		{"all is well", with(fine), old, "absent"},
+		{"all is well, for a copy that has just started", with(fine), now, "absent"},
+		{"installed nowhere", with(), old, "absent"},
+		{"an hour since a round", with(fine, Account{Login: "beta", Since: fresh}), old, "absent"},
+		{"more than an hour", with(fine, overdue), old, "present"},
+		{"more than an hour, for a copy that has run for an hour", with(fine, overdue), young, "unknown"},
+		{"more than an hour, for a copy that has just started", with(fine, overdue), now, "unknown"},
+		{"the first round after setup, for an hour", with(Account{Login: "beta", Since: fresh, NotYet: true}), old, "absent"},
+		{"the first round after setup, for more", with(Account{Login: "beta", Since: late, NotYet: true}), old, "present"},
+		{"at GitHub's limit for an hour", with(Account{Login: "beta", Since: fresh, HeldUntil: now.Add(time.Hour)}), old, "absent"},
+		{"at GitHub's limit for more", with(Account{Login: "beta", Since: late, HeldUntil: now.Add(time.Hour)}), old, "present"},
+		{"suspended for days", with(fine, Account{Login: "beta", Since: late.AddDate(0, 0, -3), Suspended: true, Failing: 1, FailingSince: late}), old, "absent"},
+		{"a pull request that fails for an hour", with(Account{Login: "beta", Since: now, Failing: 1, FailingSince: fresh}), old, "absent"},
+		{"a pull request that fails for more", with(fine, failing), old, "present"},
+		{"a pull request that fails for more, for a copy that has run for an hour", with(fine, failing), young, "unknown"},
+		{"the accounts not known for an hour", Rounds{}, young, "unknown"},
+		{"the accounts not known for more", Rounds{}, old, "present"},
+		{"the records unread", Rounds{Err: errRead}, old, "unknown"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := healthy()
-			f.CatchUp, f.Looks = tt.c, tt.l
+			f.Rounds = tt.rounds
 			present, unknown := Alerts(f, tt.started, now)
 			j := judged{present: map[string]Alert{}, unknown: unknown}
 			for _, a := range present {
@@ -305,22 +320,30 @@ func TestAlertsOnlyIgnored(t *testing.T) {
 	}
 }
 
-func TestAlertsManySuspended(t *testing.T) {
-	for _, n := range []int{suspendedShown, suspendedShown + 2} {
-		f := healthy()
-		f.Installations.List = nil
-		for i := range n {
-			f.Installations.List = append(f.Installations.List, Installation{Account: fmt.Sprintf("org-%d", i), Suspended: true})
-		}
-		s := judgeAt(f, drawn).present[KeyGitHubSuspended].Lines
-		if n == suspendedShown {
-			if len(s) != n+1 || s[n] != seeGuide {
-				t.Errorf("%d suspended: %q", n, s)
+// An alert about many accounts names the first of them.
+func TestAlertsManyAccounts(t *testing.T) {
+	for _, tt := range []struct {
+		key, last string
+		rest      []string
+	}{
+		{KeyGitHubSuspended, "The installation on github.com/org-9 ", []string{seeGuide}},
+		{KeyCatchUp, "PullCue has not finished asking GitHub what changed in org-9 ", []string{untilThen, seeGuide}},
+	} {
+		for _, n := range []int{linesShown, linesShown + 2} {
+			f := healthy()
+			f.Installations.List, f.Rounds.Accounts = nil, nil
+			for i := range n {
+				f.Installations.List = append(f.Installations.List, Installation{Account: fmt.Sprintf("org-%d", i), Suspended: true})
+				f.Rounds.Accounts = append(f.Rounds.Accounts, Account{Login: fmt.Sprintf("org-%d", i), Since: started})
 			}
-			continue
-		}
-		if len(s) != suspendedShown+2 || !strings.HasPrefix(s[suspendedShown-1], "The installation on github.com/org-9 ") || s[suspendedShown] != "And 2 more." {
-			t.Errorf("%d suspended: %q", n, s)
+			want := tt.rest
+			if n > linesShown {
+				want = append([]string{"And 2 more."}, want...)
+			}
+			s := judgeAt(f, drawn.Add(time.Second)).present[tt.key].Lines
+			if len(s) != linesShown+len(want) || !strings.HasPrefix(s[linesShown-1], tt.last) || !slices.Equal(s[linesShown:], want) {
+				t.Errorf("%s for %d: %q", tt.key, n, s)
+			}
 		}
 	}
 }
@@ -336,16 +359,16 @@ func TestAlertsWebhooks(t *testing.T) {
 	}{
 		{"failing and lasting", failing, "present"},
 		{"lasting since a moment ago", func(f *Facts) { failing(f); f.Webhooks.FailingSince = drawn }, "present"},
-		{"with the catch-up record unread", func(f *Facts) { failing(f); f.CatchUp = CatchUp{Err: errRead} }, "present"},
+		{"with the first start unknown", func(f *Facts) { failing(f); f.Webhooks.Accepted, f.FirstStart = 0, FirstStart{} }, "present"},
 		{"failing, not lasting", func(f *Facts) { failing(f); f.Webhooks.Lasting = false }, "unknown"},
 		{"failing for a day, not lasting", func(f *Facts) {
 			failing(f)
 			f.Webhooks.Lasting, f.Webhooks.FailingSince = false, drawn.Add(-24*time.Hour)
 		}, "unknown"},
 		{"failing and lasting, with nothing accepted", func(f *Facts) { failing(f); f.Webhooks.Proven = false }, "present"},
-		{"refused in setup", func(f *Facts) { failing(f); f.Webhooks.Accepted, f.CatchUp.FirstStart = 0, drawn }, "unknown"},
-		{"failing before a new store's first start", func(f *Facts) { failing(f); f.CatchUp.FirstStart = drawn }, "present"},
-		{"failing since setup", func(f *Facts) { failing(f); f.Webhooks.Accepted, f.CatchUp.FirstStart = 0, drawn.Add(-20*time.Minute) }, "present"},
+		{"refused in setup", func(f *Facts) { failing(f); f.Webhooks.Accepted, f.FirstStart.At = 0, drawn }, "unknown"},
+		{"failing before a new store's first start", func(f *Facts) { failing(f); f.FirstStart.At = drawn }, "present"},
+		{"failing since setup", func(f *Facts) { failing(f); f.Webhooks.Accepted, f.FirstStart.At = 0, drawn.Add(-20*time.Minute) }, "present"},
 		{"none failing", func(*Facts) {}, "absent"},
 		{"an empty log", func(f *Facts) { f.Webhooks = Webhooks{} }, "unknown"},
 		{"only a ping, accepted", func(f *Facts) { f.Webhooks = Webhooks{Sent: 1, Accepted: 1} }, "unknown"},
@@ -395,32 +418,6 @@ func TestWebhookAnswerIsOnePieceOfCode(t *testing.T) {
 	f.Webhooks.FailingNewest.Outcome = "Bad `quoted` answer"
 	if s, want := judgeAt(f, drawn).present[KeyWebhooks].Lines, "GitHub got the answer `503 Bad 'quoted' answer`."; len(s) != 3 || !strings.HasSuffix(s[0], want) {
 		t.Errorf("%q, want %q at the end of the first", s, want)
-	}
-}
-
-func TestAlertsCatchUpClock(t *testing.T) {
-	pass := started.Add(10 * time.Minute)
-	tests := []struct {
-		name     string
-		finished time.Time
-		now      time.Time
-		want     string
-	}{
-		{"an hour after the last pass", pass, pass.Add(CatchUpStale), "absent"},
-		{"a second more", pass, pass.Add(CatchUpStale + time.Second), "present"},
-		{"an old pass, an hour after the start", started.Add(-48 * time.Hour), started.Add(CatchUpStale), "unknown"},
-		{"an old pass, at the start", started.Add(-48 * time.Hour), started, "unknown"},
-		{"a pass an hour before, at the start", started.Add(-CatchUpStale), started, "absent"},
-		{"an old pass, a second more", started.Add(-48 * time.Hour), started.Add(CatchUpStale + time.Second), "present"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			f := healthy()
-			f.CatchUp.FinishedAt = tt.finished
-			if got := judgeAt(f, tt.now).state(KeyCatchUp); got != tt.want {
-				t.Errorf("%s, want %s", got, tt.want)
-			}
-		})
 	}
 }
 

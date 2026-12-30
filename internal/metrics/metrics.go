@@ -52,6 +52,7 @@ type Metrics struct {
 	socket          *prometheus.GaugeVec
 	store           calls
 	caughtUp        *prometheus.GaugeVec
+	caughtUpChanges *prometheus.CounterVec
 }
 
 // New returns the metrics of a copy of the version. Until StartCounts is called or
@@ -82,7 +83,11 @@ func New(version string) *Metrics {
 		store: newCalls("pullcue_store_operation", "operations on the data store", "operation", storeBuckets),
 		caughtUp: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "pullcue_catchup_last_success_timestamp_seconds",
-			Help: "When PullCue last finished checking with GitHub for webhooks it missed, in seconds since 1970.",
+			Help: "When PullCue last finished asking GitHub what changed, in seconds since 1970.",
+		}, nil),
+		caughtUpChanges: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "pullcue_catchup_changes_total",
+			Help: "Changes that people were told of because PullCue asked GitHub, and not because of a webhook.",
 		}, nil),
 	}
 	build := prometheus.NewGaugeVec(prometheus.GaugeOpts{
@@ -93,7 +98,7 @@ func New(version string) *Metrics {
 	m.registry.MustRegister(
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
-		build, m.webhooks, m.webhookDuration, m.notifications, m.limits, m.socket, m.caughtUp,
+		build, m.webhooks, m.webhookDuration, m.notifications, m.limits, m.socket, m.caughtUp, m.caughtUpChanges,
 		m.github.total, m.github.duration, m.slack.total, m.slack.duration, m.store.total, m.store.duration,
 	)
 	return m
@@ -153,10 +158,13 @@ func (m *Metrics) StoreOperation(operation, outcome string, took time.Duration) 
 	m.store.observe(operation, outcome, took)
 }
 
-// CaughtUp notes when a catch-up pass last succeeded.
+// CaughtUp notes when PullCue last finished asking GitHub what changed, in every account.
 func (m *Metrics) CaughtUp(at time.Time) {
 	m.caughtUp.WithLabelValues().Set(float64(at.Unix()))
 }
+
+// CaughtUpChange counts a change that people were told of because PullCue asked GitHub.
+func (m *Metrics) CaughtUpChange() { m.caughtUpChanges.WithLabelValues().Inc() }
 
 // calls counts calls of one sort and how long they take.
 type calls struct {

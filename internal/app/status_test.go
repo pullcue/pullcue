@@ -24,6 +24,7 @@ import (
 	"github.com/pullcue/pullcue/internal/catchup"
 	"github.com/pullcue/pullcue/internal/config"
 	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/poll"
 	"github.com/pullcue/pullcue/internal/queue"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/slackapp"
@@ -87,6 +88,7 @@ const workspaceAuth = `{"ok":true,"team":"Example","user":"pull_cue","team_id":"
 func statusApp(t *testing.T, gh *githubapp.App, slack *slackapp.Client) *App {
 	t.Helper()
 	cfg := config.Config{StoreURL: "mem:", StatusListenAddr: "127.0.0.1:8081"}
+	cfg.GitHub.AppID = 1
 	cfg.GitHub.WebhookSecret = config.NewSecret(testSecret)
 	cfg.GitHub.ClientSecret = config.NewSecret("test-client-secret")
 	a, err := buildOver(t, cfg, quietLog(), "1.2.3-test", gh, slack)
@@ -124,7 +126,7 @@ func TestStatusPage(t *testing.T) {
 		"github.com/pullcue, with access to 2 repositories.",
 		"Installed in the Example workspace. It posts as PullCue.",
 		"PullCue has just started and has not looked for waiting notifications yet.",
-		"The last check finished at 2026-12-17 09:55:00 UTC.",
+		"to find what a missed webhook would have told it. It has just started and has not finished yet.",
 		"On the machine PullCue runs on, anyone can open it at <code>127.0.0.1:8081</code> without signing in.",
 		"<p>It cannot be opened at <code>",
 		"<p>1.2.3-test, running since",
@@ -166,7 +168,7 @@ func TestStatusPageDeliveriesUnreadable(t *testing.T) {
 		`<p class="problem">PullCue could not check this: `,
 		"github.com/pullcue, with access to 2 repositories.",
 		"Installed in the Example workspace. It posts as PullCue.",
-		"The last check finished at",
+		"PullCue asks GitHub which pull requests changed,",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %q:\n%s", want, body)
@@ -214,7 +216,7 @@ func TestWebhookFacts(t *testing.T) {
 }
 
 // The failing webhooks are those never accepted, with nothing accepted since
-// they were first sent, without the ones catch-up would not ask for again.
+// they were first sent, without the ones PullCue would not ask for again.
 func TestWebhookFactsFailing(t *testing.T) {
 	t0 := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
 	// attempt is one made the given number of minutes after t0.
@@ -291,8 +293,7 @@ func TestWebhookFactsFailing(t *testing.T) {
 	}
 }
 
-// Only an accepted webhook of the kind catch-up asks for again proves that
-// webhooks work.
+// Only an accepted webhook of a kind that PullCue uses proves that webhooks work.
 func TestWebhookFactsProven(t *testing.T) {
 	attempt := func(guid, event string, code int) githubapp.Attempt {
 		outcome := "OK"
@@ -314,7 +315,7 @@ func TestWebhookFactsProven(t *testing.T) {
 		{"one that failed", []githubapp.Attempt{attempt("a", "pull_request", 502)}, false},
 		{"one answered 400", []githubapp.Attempt{attempt("a", "pull_request", 400)}, false},
 		{"one accepted", []githubapp.Attempt{attempt("a", "pull_request", 200)}, true},
-		// Catch-up does nothing with these two, and they prove the endpoint all the same.
+		// PullCue does nothing with these two, and they prove the endpoint all the same.
 		{"a check that started, accepted", []githubapp.Attempt{attempt("a", "check_run.created", 200)}, true},
 		{"a check that started, failed", []githubapp.Attempt{attempt("a", "check_run.created", 502)}, false},
 		{"one accepted, below a failure and a ping", []githubapp.Attempt{
@@ -334,8 +335,12 @@ func TestWebhookFactsProven(t *testing.T) {
 // webhooks PullCue asks for again after it.
 func TestFirstStartFacts(t *testing.T) {
 	first := time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC)
-	c := records.CatchUp{ReadTo: first, FinishedAt: first, FirstStart: first, SetupPending: true}
-	if got, want := catchUpFacts(c, true, nil), (status.CatchUp{Found: true, FinishedAt: first, FirstStart: first, SetupPending: true}); got != want {
+	gh, slack := statusStandIns(t, workspaceAuth, http.StatusOK)
+	a := statusApp(t, gh, slack)
+	if err := a.Records.PutCatchUp(t.Context(), records.CatchUp{ReadTo: first, FinishedAt: first, FirstStart: first, SetupPending: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := a.readFacts(t.Context(), false).FirstStart, (status.FirstStart{At: first, SetupPending: true}); got != want {
 		t.Errorf("%+v, want %+v", got, want)
 	}
 	for _, tt := range []struct {
@@ -353,18 +358,18 @@ func TestFirstStartFacts(t *testing.T) {
 	}
 }
 
-// status uses no other PullCue package, so its limit is held to catch-up's
+// status uses no other PullCue package, so what it says of the rounds is held to their
 // interval here.
-func TestCatchUpStale(t *testing.T) {
-	if status.CatchUpStale != 4*catchup.Interval {
-		t.Errorf("CatchUpStale = %v, want four intervals of %v", status.CatchUpStale, catchup.Interval)
+func TestRoundEvery(t *testing.T) {
+	if status.RoundEvery != poll.Interval {
+		t.Errorf("RoundEvery = %v, want the interval of the rounds, %v", status.RoundEvery, poll.Interval)
 	}
 }
 
 // A problem is told of by the second check after the one that found it. The
 // wait is half an interval short of that, so that the check is never a hair
-// too early. A retry that failed stays the newest until the next catch-up
-// pass, so failing webhooks wait for that pass and half a check's interval.
+// too early. A webhook that failed again stays the newest until PullCue next asks
+// for one, so failing webhooks wait for that and half a check's interval.
 func TestWaits(t *testing.T) {
 	if want := alerts.Interval * 3 / 2; status.UsualWait != want {
 		t.Errorf("UsualWait = %v, want %v", status.UsualWait, want)
@@ -429,10 +434,9 @@ func TestWebhookFactsLasting(t *testing.T) {
 		{"a failed ping sent again by hand", []githubapp.Attempt{again(attempt("p", "ping", 15, 502)), attempt("a", "pull_request", 1, 502)}, "", 1, false},
 		{"a page of failures, with more after it", full, "more", 100, true},
 		{"a page of failures, the whole log", full, "", 100, false},
-		{"a page with nothing catch-up asks for, with more after it", []githubapp.Attempt{attempt("p", "ping", 1, 502)}, "more", 0, false},
-		// Catch-up stopped asking a day after the first time.
-		{"given up on by catch-up", []githubapp.Attempt{again(attempt("a", "pull_request", 24*60, 502)), again(attempt("a", "pull_request", 15, 502)), attempt("a", "pull_request", 1, 502)}, "", 1, true},
-		{"given up on, then another accepted", []githubapp.Attempt{attempt("b", "pull_request", 25*60, 200), again(attempt("a", "pull_request", 24*60, 502)), attempt("a", "pull_request", 1, 502)}, "", 0, false},
+		{"a page with nothing that is asked for again, with more after it", []githubapp.Attempt{attempt("p", "ping", 1, 502)}, "more", 0, false},
+		{"sent again for a day", []githubapp.Attempt{again(attempt("a", "pull_request", 24*60, 502)), again(attempt("a", "pull_request", 15, 502)), attempt("a", "pull_request", 1, 502)}, "", 1, true},
+		{"sent again for a day, then another accepted", []githubapp.Attempt{attempt("b", "pull_request", 25*60, 200), again(attempt("a", "pull_request", 24*60, 502)), attempt("a", "pull_request", 1, 502)}, "", 0, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -508,74 +512,95 @@ func TestQueueFacts(t *testing.T) {
 	}
 }
 
-// failingList is a store that cannot list records.
-type failingList struct{ store.Store }
-
-func (failingList) List(context.Context, string) ([]store.Record, error) {
-	return nil, errors.New("locked")
+// failingList is a store that cannot list records while it is locked.
+type failingList struct {
+	store.Store
+	locked bool
 }
 
-// The page counts the repositories that are still to be looked at, and says since when
-// the first has waited and whether GitHub's limits hold up that one. One that was
-// looked at, and a damaged record, are not among them.
-func TestLookFacts(t *testing.T) {
-	first := time.Now().Add(-3 * time.Hour).UTC().Truncate(time.Second)
-	gh, slack := statusStandIns(t, workspaceAuth, http.StatusOK)
+func (f *failingList) List(ctx context.Context, prefix string) ([]store.Record, error) {
+	if f.locked {
+		return nil, errors.New("locked")
+	}
+	return f.Store.List(ctx, prefix)
+}
+
+// The page says of each account how far the rounds have got: when the last one finished,
+// that GitHub limits them, that the installation is suspended and since when a pull request
+// fails.
+func TestRoundFacts(t *testing.T) {
+	gh := ownedAppOn(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/app":
+			_, _ = io.WriteString(w, `{"slug":"pullcue","owner":`+enterpriseOwner+`}`)
+		case "/app/installations":
+			_, _ = io.WriteString(w, `[`+installJSON(7, accountJSON(1, "acme"))+`,`+installJSON(8, accountJSON(2, "beta"))+`,{"id":9,"account":`+accountJSON(3, "gone")+`,"suspended_at":"2026-12-01T10:00:00Z"}]`)
+		case "/app/installations/7/access_tokens", "/app/installations/8/access_tokens":
+			_, _ = io.WriteString(w, `{"token":"t","expires_at":"2099-01-01T00:00:00Z"}`)
+		case "/installation/repositories":
+			_, _ = io.WriteString(w, `{"total_count":0,"repositories":[]}`)
+		case "/graphql":
+			_, _ = io.WriteString(w, `{"data":{"search":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	_, slack := statusStandIns(t, workspaceAuth, http.StatusOK)
 	a := statusApp(t, gh, slack)
-	check := func(when string, want status.Looks) {
-		t.Helper()
-		if got := a.lookFacts(t.Context()); got != want {
-			t.Errorf("%s: %+v, want %+v", when, got, want)
-		}
+	if got := a.roundFacts(t.Context()); !reflect.DeepEqual(got, status.Rounds{}) {
+		t.Errorf("before the first round: %+v", got)
 	}
-	check("with none", status.Looks{})
-
-	for i, repo := range []records.RepositoryID{3, 1, 2} {
-		// The first of them is in installation 8, and the others are in 7, whose
-		// records the store lists before it.
-		inst := records.InstallationID(7)
-		if i == 0 {
-			inst = 8
-		}
-		at := first.Add(time.Duration(i) * time.Minute)
-		if _, err := a.Records.AddMissed(t.Context(), inst, repo, []time.Time{at}, at); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := a.Store.Create(t.Context(), store.Record{Key: "looks/7/4", Value: []byte(`"damaged"`)}); err != nil {
+	before := time.Now()
+	if err := a.Poller.Run(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	check("with three", status.Looks{Waiting: 3, Oldest: first})
 
-	until := time.Now().Add(time.Hour)
-	a.GitHub.ObserveLimit(githubapp.Limit{Installation: 7, Resource: "graphql", Remaining: 1, Total: 5000, Reset: until})
-	check("while GitHub limits another account", status.Looks{Waiting: 3, Oldest: first})
+	rounds, _, err := a.Records.Rounds(t.Context())
+	if err != nil || len(rounds) != 3 {
+		t.Fatalf("the rounds are %+v, %v", rounds, err)
+	}
+	later := rounds[0].BeganAt.Add(5 * time.Minute)
+	claim, claimed, err := a.Records.ClaimRound(t.Context(), rounds[0], "b", later)
+	if err != nil || !claimed {
+		t.Fatalf("not claimed: %v", err)
+	}
+	since := time.Date(2026, 12, 17, 8, 0, 0, 0, time.UTC)
+	claim.Failing = []records.FailingPR{{Repository: 1, Name: "acme/api", Number: 5, Since: since.Add(time.Hour), Fails: 1}, {Repository: 1, Name: "acme/api", Number: 6, Since: since, Fails: 13}}
+	later = later.Add(time.Second)
+	if err := a.Records.EndRound(t.Context(), claim, true, later); err != nil {
+		t.Fatal(err)
+	}
+	until := time.Now().Add(30 * time.Minute)
 	a.GitHub.ObserveLimit(githubapp.Limit{Installation: 8, Resource: "graphql", Remaining: 1, Total: 5000, Reset: until})
-	check("while GitHub limits its account", status.Looks{Waiting: 3, Oldest: first, HeldUntil: until})
-	if body := getStatus(t, a); !strings.Contains(body, "PullCue missed webhooks from 3 repositories,") {
-		t.Errorf("the page does not say what waits:\n%s", body)
+	a.Passes.ToldByRound()
+	a.Passes.ToldByRound()
+
+	got := a.roundFacts(t.Context())
+	if got.Err != nil || !got.Listed || got.Told != 2 || len(got.Accounts) != 3 {
+		t.Fatalf("got %+v", got)
+	}
+	acme, beta, gone := got.Accounts[0], got.Accounts[1], got.Accounts[2]
+	if want := (status.Account{Login: "acme", Since: acme.Since, Failing: 2, FailingSince: since}); !acme.Since.Equal(later) || acme != want {
+		t.Errorf("got %+v, want %+v", acme, want)
+	}
+	if beta.Login != "beta" || beta.NotYet || beta.Since.Before(before.Truncate(time.Second)) || !beta.HeldUntil.Equal(until) || beta.Suspended {
+		t.Errorf("got %+v, want a round that finished, and a wait until %v", beta, until)
+	}
+	if gone.Login != "gone" || !gone.NotYet || !gone.Suspended || !gone.HeldUntil.IsZero() {
+		t.Errorf("got %+v, want a suspended account", gone)
+	}
+	if body := getStatus(t, a); !strings.Contains(body, "PullCue does not ask about gone, because the installation there is suspended.") ||
+		!strings.Contains(body, "Since it started, PullCue has told people of 2 changes that it found this way.") {
+		t.Errorf("the page does not say how the rounds stand:\n%s", body)
 	}
 
-	looks, _, err := a.Records.Looks(t.Context())
-	if err != nil {
+	broken := &failingList{Store: a.Store}
+	a.Poller = poll.NewPoller(poll.Deps{Records: records.New(broken), GitHub: installations{gh}, Passes: a.Passes, Allowances: poll.NewAllowances(), Now: time.Now, Log: quietLog()})
+	if err := a.Poller.Run(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	for _, l := range looks {
-		if l.Installation != 8 {
-			continue
-		}
-		l, _, err := a.Records.ClaimLook(t.Context(), l, "a", time.Now())
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := a.Records.EndLook(t.Context(), l); err != nil {
-			t.Fatal(err)
-		}
-	}
-	check("once the first was looked at", status.Looks{Waiting: 2, Oldest: first.Add(time.Minute), HeldUntil: until})
-
-	a.Records = records.New(failingList{a.Store})
-	if got := a.lookFacts(t.Context()); got.Err == nil || got.Waiting != 0 {
+	broken.locked = true
+	if got := a.roundFacts(t.Context()); got.Err == nil || len(got.Accounts) != 0 {
 		t.Errorf("with a store that fails: %+v", got)
 	}
 }

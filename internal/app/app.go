@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pullcue/pullcue/internal/alerts"
@@ -91,6 +92,8 @@ type App struct {
 	// opened and before anything is served.
 	statusAddr net.Addr
 
+	// told counts the changes that people were told of because a round found them.
+	told atomic.Int64
 	// uninstall removes the GitHub App from the accounts that do not own it.
 	uninstall *uninstaller
 	// installedAsks and installedReads limit how often the page after installing asks
@@ -196,7 +199,7 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 	})
 	allowances := poll.NewAllowances()
 	poller = poll.NewPoller(poll.Deps{Records: db, GitHub: installations{gh}, Passes: passes, Allowances: allowances, App: cfg.GitHub.AppID,
-		Now: time.Now, Log: log.With("component", "poll")})
+		UpToDate: m.CaughtUp, Now: time.Now, Log: log.With("component", "poll")})
 	looker := catchup.NewLooker(catchup.LookerDeps{
 		Records:    db,
 		GitHub:     installations{gh},
@@ -241,7 +244,7 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 		Worker:   worker,
 		Rules:    ruleService,
 		Settings: settingsService,
-		CatchUp:  catchup.NewRunner(catchup.Deps{Records: db, GitHub: gh, Now: time.Now, Log: log.With("component", "catchup"), Finished: m.CaughtUp, Wake: looker.Wake}),
+		CatchUp:  catchup.NewRunner(catchup.Deps{Records: db, GitHub: gh, Now: time.Now, Log: log.With("component", "catchup"), Wake: looker.Wake}),
 		Looker:   looker,
 		Poller:   poller,
 		PeopleLeft: peopleleft.NewRunner(peopleleft.Deps{Records: db, GitHub: installations{gh}, Linker: linker, Chat: slackPeople{slack}, Rules: ruleService,
@@ -251,6 +254,10 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 		log:       log,
 	}
 	a.Webhooks.Observe = m.Webhook
+	a.Passes.ToldByRound = func() {
+		a.told.Add(1)
+		m.CaughtUpChange()
+	}
 	a.UI = slackui.New(slackui.Deps{Linker: linker, Records: db, Rules: ruleService, Settings: settingsService,
 		Delivery: SlackDelivery, PeopleLeft: a.PeopleLeft, Views: slack, Sender: slack, Log: log.With("component", "slackui"), GitHubWeb: cfg.GitHub.WebURL})
 	a.Status = status.New(a.statusFacts, a.now, version, copyName())

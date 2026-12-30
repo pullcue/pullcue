@@ -14,6 +14,7 @@ import (
 
 	"github.com/pullcue/pullcue/internal/catchup"
 	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/poll"
 	"github.com/pullcue/pullcue/internal/queue"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/slackapp"
@@ -77,8 +78,12 @@ func (a *App) readFacts(ctx context.Context, forPage bool) status.Facts {
 	})
 	read(func(ctx context.Context) { f.Webhooks = webhookFacts(a.GitHub.Deliveries(ctx, "")) })
 	read(func(ctx context.Context) { f.Slack = slackFacts(ctx, a.Slack) })
-	read(func(ctx context.Context) { f.CatchUp = catchUpFacts(a.Records.CatchUp(ctx)) })
-	read(func(ctx context.Context) { f.Looks = a.lookFacts(ctx) })
+	read(func(ctx context.Context) {
+		// Without it the page takes a webhook that setup mode refused for any other failure.
+		c, _, _ := a.Records.CatchUp(ctx)
+		f.FirstStart = status.FirstStart{At: c.FirstStart, SetupPending: c.SetupPending}
+	})
+	read(func(ctx context.Context) { f.Rounds = a.roundFacts(ctx) })
 	if forPage {
 		read(func(ctx context.Context) { f.Alerts = a.alertsTo(ctx) })
 	}
@@ -135,10 +140,9 @@ type webhook struct {
 	// on the page, and firstPlace the place of the earliest.
 	newest, first githubapp.Attempt
 	firstPlace    int
-	// accepted is whether any of its attempts was accepted, the rule
-	// catch-up uses, so one that failed and was then redelivered counts as
-	// accepted, and one that failed every time does not. acceptedPlace is
-	// the place of the latest accepted attempt.
+	// accepted is whether any of its attempts was accepted, so one that failed and
+	// was then redelivered counts as accepted, and one that failed every time does
+	// not. acceptedPlace is the place of the latest accepted attempt.
 	accepted      bool
 	acceptedPlace int
 	// redelivered is whether any of its attempts was GitHub sending it
@@ -283,25 +287,24 @@ func queueFacts(s queue.Snapshot) status.Queue {
 	return q
 }
 
-// catchUpFacts turns the catch-up record into its last finished pass.
-func catchUpFacts(c records.CatchUp, found bool, err error) status.CatchUp {
-	if err != nil {
-		return status.CatchUp{Err: err}
+// roundFacts reads how far the rounds have got in each account.
+func (a *App) roundFacts(ctx context.Context) status.Rounds {
+	accounts, known, err := a.Poller.Accounts(ctx)
+	f := status.Rounds{Err: err, Listed: known, Told: int(a.told.Load())}
+	for _, acc := range accounts {
+		s := status.Account{Login: acc.Login, Suspended: acc.Suspended, Since: acc.Rounds.FinishedAt, NotYet: !acc.Rounds.Finished(), Failing: len(acc.Rounds.Failing)}
+		if acc.Resumed.After(s.Since) {
+			s.Since = acc.Resumed
+		}
+		if w := acc.Wait; w != nil && w.Why != poll.Suspended {
+			s.HeldUntil = w.Until
+		}
+		if s.Failing > 0 {
+			s.FailingSince = slices.MinFunc(acc.Rounds.Failing, func(x, y records.FailingPR) int { return x.Since.Compare(y.Since) }).Since
+		}
+		f.Accounts = append(f.Accounts, s)
 	}
-	return status.CatchUp{Found: found, FinishedAt: c.FinishedAt, FirstStart: c.FirstStart, SetupPending: c.SetupPending}
-}
-
-// lookFacts reads which repositories are still to be looked at. A damaged record is
-// left out, as a damaged entry of the queue is: the repository is not looked at, the
-// log has an error that says so, and nothing would take a line about it off the page
-// until the repository misses another webhook.
-func (a *App) lookFacts(ctx context.Context) status.Looks {
-	looks, _, err := a.Records.Looks(ctx)
-	if err != nil || len(looks) == 0 {
-		return status.Looks{Err: err}
-	}
-	oldest := slices.MinFunc(looks, func(x, y records.Look) int { return x.WaitingSince.Compare(y.WaitingSince) })
-	return status.Looks{Waiting: len(looks), Oldest: oldest.WaitingSince, HeldUntil: a.Looker.HeldUntil(oldest.Installation)}
+	return f
 }
 
 // copyName is the name of this copy of PullCue: its hostname, which is the

@@ -343,7 +343,7 @@ func testRoundFailures(f roundsFixture) {
 	note(&r, other, "acme/api", 5, 2)
 	note(&r, f.pr(200, 5), "acme/web", 5, 1)
 	f.end(r, true, at(11))
-	failing(FailingPR{100, "acme/api", 5, at(0), 1}, FailingPR{100, "acme/api", 6, at(0), 2}, FailingPR{200, "acme/web", 5, at(5), 1})
+	failing(FailingPR{100, "acme/api", 5, at(0), at(5), 1}, FailingPR{100, "acme/api", 6, at(0), at(5), 2}, FailingPR{200, "acme/web", 5, at(5), at(10), 1})
 
 	// The repository was renamed. A success is noted of one that failed, and of one that
 	// did not.
@@ -352,23 +352,23 @@ func testRoundFailures(f roundsFixture) {
 	r.NoteSuccess(f.pr(200, 6))
 	note(&r, bad, "acme/api-2", 10, 2)
 	f.end(r, false, at(16))
-	failing(FailingPR{100, "acme/api-2", 5, at(0), 2}, FailingPR{200, "acme/web", 5, at(5), 1})
+	failing(FailingPR{100, "acme/api-2", 5, at(0), at(5), 2}, FailingPR{200, "acme/web", 5, at(5), at(10), 1})
 
-	// After a success the count and the time start again, and so they do after the last
+	// After a success the count and the times start again, and so they do after the last
 	// failure.
 	r = f.claim("a", at(20), true)
 	r.NoteSuccess(bad)
 	r.NoteSuccess(f.pr(200, 5))
 	for i := 1; i <= FailsToForget; i++ {
 		note(&r, bad, "acme/api", 14+i, i)
-		if i == FailsToForget-1 && !slices.Equal(r.Failing, []FailingPR{{100, "acme/api", 5, at(15), i}}) {
+		if i == FailsToForget-1 && !slices.Equal(r.Failing, []FailingPR{{100, "acme/api", 5, at(15), at(20), i}}) {
 			f.Errorf("before the last failure %+v", r.Failing)
 		}
 	}
 	f.end(r, true, at(21))
 	failing()
 	note(&r, bad, "acme/api", 500, 1)
-	if want := []FailingPR{{100, "acme/api", 5, at(500), 1}}; !slices.Equal(r.Failing, want) {
+	if want := []FailingPR{{100, "acme/api", 5, at(500), at(20), 1}}; !slices.Equal(r.Failing, want) {
 		f.Errorf("failing again after the last failure %+v, want %+v", r.Failing, want)
 	}
 }
@@ -392,8 +392,8 @@ func testRoundsFull(f roundsFixture) {
 	}
 	f.end(r, false, at(6))
 	rec, err := f.s.Get(testCtx, "polls/7")
-	if err != nil || len(rec.Value) > 1000+300*maxFailing {
-		f.Errorf("the record has %d bytes, %v; want at most 300 for each pull request", len(rec.Value), err)
+	if err != nil || len(rec.Value) > 1000+350*maxFailing {
+		f.Errorf("the record has %d bytes, %v; want at most 350 for each pull request", len(rec.Value), err)
 	}
 	if got := f.listed(); !slices.Equal(got.Failing, r.Failing) {
 		f.Error("the failing pull requests were not read as they were written")
@@ -644,7 +644,7 @@ func TestRoundsStored(t *testing.T) {
 	f.claim("b", at(10), true)
 	is(`{"installation_id":7,"app_id":1,"first_seen":"2026-12-17T10:00:00Z","finished_start":"2026-12-17T10:05:00Z",` +
 		`"finished_at":"2026-12-17T10:06:00Z","began_at":"2026-12-17T10:10:00Z","holder":"b","claimed_at":"2026-12-17T10:10:00Z",` +
-		`"failing":[{"repository_id":100,"repository":"acme/api","number":5,"happened":"2026-12-17T10:05:00Z","fails":2},{"repository_id":100,"repository":"acme/api","number":6,"happened":"2026-12-17T10:06:00Z","fails":1}],"compare_at":"2026-12-17T10:05:00Z"}`)
+		`"failing":[{"repository_id":100,"repository":"acme/api","number":5,"happened":"2026-12-17T10:05:00Z","since":"2026-12-17T10:05:00Z","fails":2},{"repository_id":100,"repository":"acme/api","number":6,"happened":"2026-12-17T10:06:00Z","since":"2026-12-17T10:05:00Z","fails":1}],"compare_at":"2026-12-17T10:05:00Z"}`)
 }
 
 func TestRoundsRefusals(t *testing.T) {

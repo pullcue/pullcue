@@ -5,6 +5,7 @@ package poll
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -68,6 +69,27 @@ func (p *Poller) Behind(ctx context.Context, before time.Time) (bool, error) {
 		return err == nil, err
 	}
 	return slices.ContainsFunc(accounts, func(a Account) bool { return !a.Suspended && a.Rounds.FinishedStart.Before(before) }), nil
+}
+
+// report tells UpToDate when the last finished round ended of the account whose one ended
+// first. It is now if there is no account that a round can be made of, because PullCue
+// misses nothing then.
+func (p *Poller) report(ctx context.Context) error {
+	if p.upToDate == nil || ctx.Err() != nil {
+		return nil
+	}
+	accounts, _, err := p.Accounts(ctx)
+	if err != nil {
+		return fmt.Errorf("reading the records of rounds: %w", err)
+	}
+	oldest := p.now()
+	for _, a := range accounts {
+		if !a.Suspended && a.Rounds.FinishedAt.Before(oldest) {
+			oldest = a.Rounds.FinishedAt
+		}
+	}
+	p.upToDate(oldest)
+	return nil
 }
 
 // served is an installation that PullCue serves, as this copy last listed it.

@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -66,7 +67,10 @@ type Deps struct {
 	Channels records.DeliveryName
 	// Wake is called with the entries that a pass has queued.
 	Wake func([]records.Entry)
-	Now  func() time.Time
+	// ToldByRound, if set, is called each time that a pass which no webhook led to has
+	// queued something to tell. The worker can still find that a rule leaves it out.
+	ToldByRound func()
+	Now         func() time.Time
 	// Wait pauses for a duration, or until ctx is done. Nil means a real timer;
 	// tests pass their own.
 	Wait func(ctx context.Context, d time.Duration) error
@@ -283,6 +287,10 @@ func (r *Runner) carryOut(ctx context.Context, in router.Input, d router.Decisio
 		if saved, err = r.Records.SavePR(ctx, d.Record); err != nil {
 			return err
 		}
+	}
+	tells := func(e records.Entry) bool { return e.Event != records.EventChanged }
+	if r.ToldByRound != nil && in.GitHubDelivery == "" && slices.ContainsFunc(saved.Owed, tells) {
+		r.ToldByRound()
 	}
 	if in.GitHub != nil && in.GitHub.ChecksErr != nil {
 		r.Log.Warn("GitHub did not give a pull request's checks, so a check that failed is told later; anything else is told as usual",

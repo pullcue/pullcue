@@ -160,6 +160,52 @@ func TestAnAccountThatWaits(t *testing.T) {
 	})
 }
 
+// UpToDate is told when the last round ended of the account whose one ended first.
+func TestUpToDate(t *testing.T) {
+	inBubble(t, func(f *fixture) {
+		var told []time.Time
+		note := func(at time.Time) { told = append(told, at) }
+		want := func(when string, want ...time.Time) {
+			t.Helper()
+			if !slices.EqualFunc(told, want, time.Time.Equal) {
+				t.Errorf("%s: told %v, want %v", when, told, want)
+			}
+			told = nil
+		}
+		f.gh.Accounts = append(f.gh.Accounts, account(8, "beta"))
+		p := f.copyOf()
+		p.upToDate = note
+		f.run(p)
+		want("the first run", at(0))
+		f.until(at(5))
+		f.run(p)
+		want("both rounds finished", at(5))
+
+		// The rounds of one account fail.
+		f.gh.Before = func(op string, inst int64, _ int) error {
+			if op == "search" && inst == 8 {
+				return githubtest.ErrBad
+			}
+			return nil
+		}
+		f.until(at(10))
+		f.run(p)
+		want("one failed", at(5))
+		f.gh.Accounts[1].SuspendedAt = at(11)
+		f.until(at(15))
+		f.run(p)
+		want("that one is suspended", at(15))
+		f.gh.Accounts = f.gh.Accounts[1:]
+		f.until(at(20))
+		f.run(p)
+		want("every one is suspended", at(20))
+		f.gh.Accounts = nil
+		f.until(at(25))
+		f.run(p)
+		want("the GitHub App is installed nowhere", at(25))
+	})
+}
+
 // If the installations cannot be listed, those of the last run that could list them
 // stand, and their rounds grow old.
 func TestBehindWhileTheInstallationsCannotBeListed(t *testing.T) {

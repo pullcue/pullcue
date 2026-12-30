@@ -38,8 +38,8 @@ type Facts struct {
 	Webhooks      Webhooks
 	Slack         Slack
 	Queue         Queue
-	CatchUp       CatchUp
-	Looks         Looks
+	FirstStart    FirstStart
+	Rounds        Rounds
 	Alerts        AlertsTo
 	Access        Access
 }
@@ -116,10 +116,9 @@ type Webhooks struct {
 	Failing       int
 	FailingSince  time.Time
 	FailingNewest Delivery
-	// Lasting is whether the failures are more than catch-up is about to
-	// put right: one of the failing webhooks was sent again and failed
-	// again, or nothing on the page was accepted and the log goes on after
-	// it.
+	// Lasting is whether the failures say that GitHub does not reach PullCue
+	// now: one of the failing webhooks was sent again and failed again, or
+	// nothing on the page was accepted and the log goes on after it.
 	Lasting bool
 }
 
@@ -192,40 +191,52 @@ type Trouble struct {
 	Diagnosis string
 }
 
-// CatchUp is the catch-up record's last finished pass.
-type CatchUp struct {
-	Err error
-	// Found is false if there is no record yet. FinishedAt is when the last
-	// pass finished or, with SetupPending, PullCue's first start.
-	Found      bool
-	FinishedAt time.Time
-	// FirstStart is when PullCue first started normally, or zero if that is not
-	// known. SetupPending is whether its first pass, which also asks for the
-	// webhooks that setup mode refused, has still to finish.
-	FirstStart   time.Time
+// FirstStart is PullCue's first normal start with its data store.
+type FirstStart struct {
+	// At is when it was, or zero if that is not known.
+	At time.Time
+	// SetupPending is whether PullCue has still to ask for the webhooks that setup mode
+	// refused before it.
 	SetupPending bool
 }
 
-// Looks are the repositories that PullCue missed webhooks from and whose changes it
-// has still to look at.
-type Looks struct {
+// Rounds are how PullCue gets on with asking GitHub, account by account, what changed.
+type Rounds struct {
 	Err error
-	// Waiting is how many there are, and Oldest since when the one that has waited
-	// longest has been waiting. It is zero if there is none.
-	Waiting int
-	Oldest  time.Time
-	// HeldUntil is until when the look at that one waits, because GitHub limits the
-	// calls that PullCue makes for its account. It is zero if this copy knows of no
-	// such wait.
+	// Listed is whether this copy has learned since it started which accounts there are.
+	Listed   bool
+	Accounts []Account
+	// Told is how many changes this copy has told people of because a round found them.
+	Told int
+}
+
+// Account is an account that PullCue serves and asks GitHub about.
+type Account struct {
+	// Login is the organisation's or user's.
+	Login string
+	// Suspended is whether the installation there is suspended, so that PullCue cannot
+	// ask.
+	Suspended bool
+	// Since is up to when PullCue is known to have been up to date, so when it last
+	// finished asking. If it never has, NotYet is set, and Since is when it began to serve
+	// the account. It is not before the end of a suspension.
+	Since  time.Time
+	NotYet bool
+	// HeldUntil is until when PullCue does not ask, because GitHub limits its calls. It is
+	// zero if this copy knows of no such wait.
 	HeldUntil time.Time
+	// Failing is how many pull requests PullCue fails to bring up to date, and
+	// FailingSince since when the first of them has failed.
+	Failing      int
+	FailingSince time.Time
 }
 
 // refusedInSetup reports whether setup mode refused the attempt, so that its
 // failure says nothing about whether GitHub can reach PullCue. Setup mode
 // answers 503 until PullCue's first start. If PullCue has accepted any webhook, it
 // was set up before, and only the store is new.
-func (w Webhooks) refusedInSetup(d Delivery, c CatchUp) bool {
-	return w.Accepted == 0 && d.Code == http.StatusServiceUnavailable && d.At.Before(c.FirstStart)
+func (w Webhooks) refusedInSetup(d Delivery, first FirstStart) bool {
+	return w.Accepted == 0 && d.Code == http.StatusServiceUnavailable && d.At.Before(first.At)
 }
 
 // AlertsTo is where alerts go: to a channel or to a user, by ID. With
