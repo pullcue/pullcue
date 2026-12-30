@@ -103,7 +103,7 @@ spec:
 | `pullcue_slack_socket_connected` | None | 1 while PullCue is connected to Slack, and 0 while it is not |
 | `pullcue_store_operations_total` | `operation`, `outcome` | Operations on the data store |
 | `pullcue_store_operation_duration_seconds` | `operation`, `outcome` | A histogram of how long they took |
-| `pullcue_catchup_last_success_timestamp_seconds` | None | When PullCue last finished checking with GitHub for webhooks it missed, as a Unix time. It checks every 15 minutes |
+| `pullcue_catchup_last_success_timestamp_seconds` | None | When PullCue last finished checking with GitHub for webhooks it missed, as a Unix time. It checks every 15 minutes. Whether it has also looked at the repositories they came from is on the [status page](status-page.md#what-the-page-shows) |
 
 The metrics that begin `go_` and `process_` are the usual ones of Prometheus's Go client, such as `process_resident_memory_bytes`.
 
@@ -119,7 +119,7 @@ The labels have these values:
 
 | Metrics | Outcomes |
 |---|---|
-| Webhooks | `handled`. `ignored`, for an event or an account that PullCue leaves alone. `failed`, which PullCue asks GitHub to send again. `refused`, for a request that is not a webhook of your GitHub App's, or that PullCue could not read |
+| Webhooks | `handled`. `ignored`, for an event or an account that PullCue leaves alone. `failed`, which PullCue makes up for by itself, usually within about 15 minutes. `refused`, for a request that is not a webhook of your GitHub App's, or that PullCue could not read |
 | Notifications | `told`. `not_told`, when it was no longer true or wanted, or had been told before. `refused`, when Slack will not take it. `expired`, when it could not be sent for 24 hours |
 | Calls to GitHub | `ok`, `not_found`, `rate_limited` or `failed`. `not_found` is often an ordinary answer, such as that someone is not in a team |
 | Calls to Slack | `ok`, `rate_limited`. `refused`, when Slack answered with another error, which is ordinary for `views.update`: PullCue tries it before a form is ready for its result, and someone may have closed the form. `failed`, when there was no such answer |

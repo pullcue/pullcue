@@ -82,7 +82,7 @@ func New(version string) *Metrics {
 		store: newCalls("pullcue_store_operation", "operations on the data store", "operation", storeBuckets),
 		caughtUp: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "pullcue_catchup_last_success_timestamp_seconds",
-			Help: "When PullCue last finished asking GitHub for the webhooks it missed, in seconds since 1970.",
+			Help: "When PullCue last finished checking with GitHub for webhooks it missed, in seconds since 1970.",
 		}, nil),
 	}
 	build := prometheus.NewGaugeVec(prometheus.GaugeOpts{

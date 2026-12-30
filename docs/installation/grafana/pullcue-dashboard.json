@@ -94,7 +94,7 @@
       "id": 2,
       "type": "stat",
       "title": "Last catch-up",
-      "description": "How long ago PullCue last finished asking GitHub for webhooks it missed. It does this every 15 minutes, so anything up to about 15 minutes is normal.\n\nYellow is over 30 minutes and red is over an hour. That usually means PullCue cannot reach GitHub.",
+      "description": "How long ago PullCue last finished checking with GitHub for webhooks it missed. It does this every 15 minutes, so anything up to about 15 minutes is normal.\n\nYellow is over 30 minutes and red is over an hour. That usually means PullCue cannot reach GitHub.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -222,7 +222,7 @@
       "id": 4,
       "type": "stat",
       "title": "Webhooks that failed",
-      "description": "How many webhooks PullCue could not finish handling in the time range chosen at the top right, for example because GitHub's API or the data store did not answer.\n\nPullCue asks GitHub to send these again, so a few are not lost. A number that keeps growing needs a look at the log.",
+      "description": "How many webhooks PullCue could not finish handling in the time range chosen at the top right, for example because GitHub's API or the data store did not answer.\n\nPullCue makes up for these by itself, usually within about 15 minutes, so a few do no harm. A number that keeps growing needs a look at the log.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -614,7 +614,7 @@
       "id": 8,
       "type": "timeseries",
       "title": "Webhooks from GitHub",
-      "description": "Webhooks that arrived from GitHub, coloured by what PullCue did with them.\n\n- `handled`: PullCue dealt with it. Most lead to no notification.\n- `ignored`: about something PullCue does not use. This is normal.\n- `failed`: PullCue could not finish. It asks GitHub to send it again.\n- `refused`: not a real webhook from your GitHub App, or not readable. Anyone on the internet can cause these. If every webhook is refused, the webhook secret is probably wrong.\n\nEach bar is a total for the minutes it covers, not a rate: a bar of 6 means 6 webhooks in that time. A bar covers 5 minutes when you look at the last hour, and about 20 minutes when you look at the last 24 hours. It appears once its time is up, so the newest activity can take a few minutes to show.",
+      "description": "Webhooks that arrived from GitHub, coloured by what PullCue did with them.\n\n- `handled`: PullCue dealt with it. Most lead to no notification.\n- `ignored`: about something PullCue does not use. This is normal.\n- `failed`: PullCue could not finish. It makes up for it by itself, usually within about 15 minutes.\n- `refused`: not a real webhook from your GitHub App, or not readable. Anyone on the internet can cause these. If every webhook is refused, the webhook secret is probably wrong.\n\nEach bar is a total for the minutes it covers, not a rate: a bar of 6 means 6 webhooks in that time. A bar covers 5 minutes when you look at the last hour, and about 20 minutes when you look at the last 24 hours. It appears once its time is up, so the newest activity can take a few minutes to show.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"

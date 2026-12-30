@@ -6,11 +6,12 @@ PullCue reads its configuration when it starts, so nearly every change here ends
 
 PullCue does not have to run without a break.
 
-- **It catches up when it starts.** GitHub keeps a record of the webhooks it sent. PullCue asks for the ones it missed and then sends the notifications that are still due.
+- **It catches up when it starts.** GitHub keeps a record of the webhooks it sent, which shows PullCue where it missed something. PullCue looks at the pull requests that changed there and sends the notifications that are still due.
 - **After a longer stop it sends one message to each person and channel.** For events from more than 30 minutes before, each person and each channel that missed several things gets them in one list. Posts that are in a channel already are brought up to date. PullCue can hold the list for up to 10 minutes, until all that it missed has come in.
+- **It tells how things stand, not all that happened.** A check that failed during the stop and has passed since is not reported. In rare cases PullCue misses a failure, for example when a check was run again during the stop on a pull request that did not change.
 - **A restart sends nothing twice.** A notification already sent before the stop is not sent again. Only if PullCue is killed at the moment it sends a message, or Slack's answer is lost, can that one come twice.
 - **What was still to be sent is sent afterwards.** PullCue keeps it in its data store. The same is true while Slack takes no messages: PullCue tries again for up to 24 hours, and what is more than 30 minutes old by then comes in one list, as after a longer stop.
-- **The limit is 3 days.** That is how long GitHub keeps its record. A PullCue stopped for longer loses the older events.
+- **The limit is 3 days.** That is how long GitHub keeps its record. A PullCue stopped for longer can miss what changed before that.
 
 ## Upgrading
 
@@ -57,7 +58,7 @@ Each rotation follows the same pattern: make the new value, add it to PullCue as
 
 - **The private key and the client secret rotate with no gap.** GitHub accepts the old and the new together until you delete the old one. A new client secret signs everyone out of the [status page](status-page.md#with-a-sign-in-with-github), if they sign in to see it.
 - **Encode a new private key** before adding it as a variable: `base64 -w0 < key.pem` on Linux, `base64 -i key.pem` on macOS.
-- **The webhook secret has a short gap.** Between changing it in GitHub and restarting PullCue with the same value, PullCue refuses webhooks. It asks GitHub for them again afterwards.
+- **The webhook secret has a short gap.** Between changing it in GitHub and restarting PullCue with the same value, PullCue refuses webhooks. It [catches up](#stopping-and-restarting) on them afterwards.
 - **Revoking the bot token stops PullCue's messages** until it has the new one. They wait meanwhile, and after more than 30 minutes [they come in one list](#stopping-and-restarting). Do it at a quiet time.
 
 How to add a value is on your store's page: [kubectl](secrets-kubectl.md#replacing-a-block-later), [Doppler](secrets-doppler.md), [env file](secrets-env-file.md), [another secret manager](secrets-other.md).

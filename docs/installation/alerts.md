@@ -101,7 +101,7 @@ PullCue looks for problems every five minutes. How soon it tells you depends on 
 | Problem | Reported |
 |---|---|
 | The GitHub App is public | At the next check after it is made public, and at once when PullCue starts |
-| Webhooks are failing | 20 to 40 minutes after the first failure. PullCue first asks GitHub to send them again, which often puts it right |
+| Webhooks are failing | 20 to 40 minutes after the first failure. PullCue first asks GitHub to send at least one of them again, which often puts it right |
 | PullCue has not caught up on missed webhooks | After about an hour |
 | Any other | After 10 to 15 minutes, so that one that comes and goes is not reported |
 

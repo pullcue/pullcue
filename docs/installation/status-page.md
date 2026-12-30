@@ -34,7 +34,7 @@ PullCue checks everything each time the page is opened, so reload it to see the 
 | GitHub App | Its name and owner, and that it has every permission and event PullCue needs. A red line says that one is missing, that the GitHub App has more permissions than PullCue needs, or that the GitHub App is public and how to make it private |
 | Installed on | Each account the GitHub App is installed on, such as `github.com/acme`, and how many repositories PullCue can see there. An account that does not own the GitHub App is named in red until PullCue has uninstalled itself from there |
 | Webhooks | How many of GitHub's most recent webhooks PullCue accepted, and that the latest arrived. This proves GitHub can reach your address and that the webhook secret is right. Trouble with Slack does not show here, because PullCue accepts a webhook before it sends anything about it. Just after setup, the row can say that the latest webhook was sent while PullCue was being set up. PullCue asks GitHub for it again about a minute after it starts |
-| Missed webhooks | When PullCue last finished checking with GitHub for webhooks it missed. Soon after the first start it can say that the first check has not finished yet. A red line appears when none has finished for more than an hour |
+| Missed webhooks | When PullCue last finished checking GitHub's log for webhooks it missed, and how many repositories it still has to look at because of them. Soon after the first start it can say that the first check has not finished yet. A red line appears when no check has finished for more than an hour, or when a repository has been waiting for more than an hour |
 | Slack App | The workspace the Slack App is installed in, or that it is installed for a whole Enterprise Grid organisation, and then the workspaces it has been added to |
 | Connection to Slack | That PullCue is connected, and since when. Without the connection, `/pullcue` and the Home tab may not answer |
 | Notifications | "No notifications are waiting to be sent.", or a few that have waited a moment. A red line says since when PullCue has not been able to send to Slack, and why, or that it could not read what is waiting. See [What the row "Notifications" shows](#what-the-row-notifications-shows) |
@@ -42,7 +42,7 @@ PullCue checks everything each time the page is opened, so reload it to see the 
 | Version | The version of PullCue, and since when it has been running |
 | This page | Who can open the page. That it cannot be opened at your address, unless you chose that. With `PULLCUE_STATUS_GITHUB_TEAM` set, who can sign in, and no red line saying that nobody can. In a container the first line says that anyone who can reach the local port can open the page, because its address is not loopback. That is expected, as long as Docker publishes the port as `127.0.0.1:8081:8081` |
 
-If you run several copies of PullCue, each has its own connection to Slack. The rows "Connection to Slack" and "Version", what "Notifications" says about sending and whether the last alert could be posted are about the copy that answered your request.
+If you run several copies of PullCue, each has its own connection to Slack. The rows "Connection to Slack" and "Version", what "Notifications" says about sending, what "Missed webhooks" says about GitHub's limits and whether the last alert could be posted are about the copy that answered your request.
 
 To be told of a problem without opening the page, turn on [alerts in Slack](alerts.md).
 

@@ -53,7 +53,7 @@ PullCue stores its data in a [data store](../installation/datastore.md) that you
 | Pull requests | The title, the first 2,000 characters of the description, labels, branch, commit IDs, failed checks and workflows, the logins of the author, reviewers and approvers, and the first 1,000 characters of each review that requests changes | Until 30 days after the pull request closes |
 | Queued notifications | The event, the pull request, and the person or channel the notification is for | Until Slack accepts the message, or for 24 hours |
 
-PullCue also keeps records for its own operation, such as which messages it has sent, open alerts, workflows that failed in the last day, what was done on the setup page, and the names of accounts it has uninstalled itself from. None of these records contains a secret.
+PullCue also keeps records for its own operation, such as which messages it has sent, open alerts, workflows that failed in the last day, which repositories to look at after an outage, what was done on the setup page, and the names of accounts it has uninstalled itself from. None of these records contains a secret.
 
 PullCue does not collect source code or email addresses, and it does not store GitHub user tokens.
 
@@ -107,7 +107,7 @@ GitHub must be able to reach `/github/webhook`. For github.com, that means the p
 
 ## What PullCue connects to
 
-- **GitHub,** over HTTPS: github.com and its API, or your own GitHub Enterprise Server.
+- **GitHub,** over HTTPS: github.com and its API, or your own GitHub Enterprise Server. After an outage, PullCue reads GitHub's list of the webhooks it sent, and then the pull requests that changed, with their checks and workflow runs.
 - **Slack,** over HTTPS and an encrypted WebSocket.
 - **Google Cloud,** over HTTPS, if you use Firestore as the data store.
 
