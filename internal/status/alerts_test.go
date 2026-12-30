@@ -222,7 +222,7 @@ func TestAlertsUnknown(t *testing.T) {
 func TestTheReasonsForCatchUp(t *testing.T) {
 	now := started.Add(CatchUpStale)
 	recent, stale := CatchUp{Found: true, FinishedAt: now}, CatchUp{Found: true, FinishedAt: started.Add(-time.Second)}
-	overdue, fresh := Looks{Waiting: 1, Oldest: started.Add(-time.Second)}, Looks{Waiting: 1, Oldest: started}
+	overdue, fresh := Looks{Waiting: 1, Oldest: started.Add(-time.Minute)}, Looks{Waiting: 1, Oldest: started}
 	young, old := started, started.Add(-time.Second)
 	tests := []struct {
 		name    string
@@ -234,7 +234,9 @@ func TestTheReasonsForCatchUp(t *testing.T) {
 		{"neither", recent, Looks{}, old, "absent"},
 		{"an hour's wait", recent, fresh, old, "absent"},
 		{"more than an hour's", recent, overdue, old, "present"},
-		{"more than an hour's, for a copy that cannot tell of the checks", stale, overdue, young, "present"},
+		{"more than an hour's, for a copy that has run for an hour", recent, overdue, young, "unknown"},
+		{"more than an hour's, for a copy that has just started", recent, overdue, now, "unknown"},
+		{"nothing wrong, for a copy that has just started", recent, fresh, now, "absent"},
 		{"more than an hour's, with the checks unread", CatchUp{Err: errRead}, overdue, old, "present"},
 		{"no check, with the repositories unread", stale, Looks{Err: errRead}, old, "present"},
 		{"nothing wrong with the repositories, for a copy that cannot tell of the checks", stale, fresh, young, "unknown"},

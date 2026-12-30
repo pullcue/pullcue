@@ -36,12 +36,10 @@ const (
 )
 
 const (
-	// CatchUpStale is how long may go by without a finished catch-up pass
-	// before that is a problem. It is four of catch-up's intervals.
+	// CatchUpStale is how long may go by without a finished catch-up pass, and how
+	// long a repository may wait to be looked at, before that is a problem. It is
+	// four of catch-up's intervals.
 	CatchUpStale = time.Hour
-	// looksOverdue is how long a repository may wait to be looked at before that is
-	// a problem.
-	looksOverdue = time.Hour
 	// SocketDownFor is how long a copy's socket must have been without a
 	// connection before that is a problem.
 	SocketDownFor = 10 * time.Minute
@@ -271,24 +269,14 @@ func judgeSlackWorkspaces(m moment) ([]string, bool) {
 
 // judgeCatchUp finds a problem when no pass has finished lately, or when a
 // repository has waited for too long to be looked at, and says both if both hold.
-// Each stands whether or not the other could be read, but there is no problem only if
-// neither does.
-//
-// A copy that started less than CatchUpStale ago, with no pass that finished lately,
-// cannot tell whether passes fail: they may have been failing since before it started,
-// and an alert about that is not over because PullCue was restarted. How long a
-// repository has waited is on its record, so every copy can tell.
+// Each stands whether or not the other is known, but there is no problem only if both
+// are known not to be there. A copy that has just started may not know of either, and
+// an alert is not over because PullCue was restarted: see stale.
 func judgeCatchUp(m moment) ([]string, bool) {
-	c, l := m.CatchUp, m.Looks
-	var s []string
-	if c.Err == nil {
-		s = some(catchUpProblem(c, m.started, m.now))
-	}
-	if l.Err == nil {
-		s = append(s, looksProblem(l, m.now)...)
-	}
-	lately := c.Err == nil && c.Found && m.now.Sub(c.FinishedAt) <= CatchUpStale
-	return s, len(s) > 0 || lately && l.Err == nil
+	checks, checksKnown := catchUpProblem(m.CatchUp, m.started, m.now)
+	looks, looksKnown := looksProblem(m.Looks, m.started, m.now)
+	lines := append(some(checks), looks...)
+	return lines, len(lines) > 0 || checksKnown && looksKnown
 }
 
 // some is a list of the sentence, or of nothing if it is empty.

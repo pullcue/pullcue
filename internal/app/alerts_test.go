@@ -79,6 +79,8 @@ func TestReading(t *testing.T) {
 		{"the workspaces unread", func(f *status.Facts) { f.Slack.OrgLevel, f.Slack.WorkspacesErr = true, down }, old,
 			nil, []string{status.KeySlackWorkspaces}, false},
 		{"the repositories to look at unread", func(f *status.Facts) { f.Looks = status.Looks{Err: down} }, old, nil, []string{status.KeyCatchUp}, false},
+		{"a repository to look at for long", func(f *status.Facts) { f.Looks = status.Looks{Waiting: 1, Oldest: old} }, old, []string{status.KeyCatchUp}, nil, true},
+		{"a repository to look at for long, for a young copy", func(f *status.Facts) { f.Looks = status.Looks{Waiting: 1, Oldest: old} }, young, nil, []string{status.KeyCatchUp}, false},
 		{"the catch-up record unread", func(f *status.Facts) { f.CatchUp = status.CatchUp{Err: down} }, old, nil, []string{status.KeyCatchUp}, false},
 		{"no pass for long", func(f *status.Facts) { f.CatchUp = status.CatchUp{} }, old, []string{status.KeyCatchUp}, nil, true},
 		{"no pass for long, for a young copy", func(f *status.Facts) { f.CatchUp = status.CatchUp{} }, young, nil, []string{status.KeyCatchUp}, false},
@@ -638,7 +640,8 @@ func TestCatchUpAlertOverRestarts(t *testing.T) {
 }
 
 // The alert comes an hour after a repository began to wait for its look. It stays
-// while the looks fail, and over an addition, and ends when the look is given up.
+// while the looks fail, over an addition and over a restart, and ends when the look is
+// given up.
 func TestAlertForARepositoryToLookAt(t *testing.T) {
 	var (
 		start    = time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
@@ -647,11 +650,15 @@ func TestAlertForARepositoryToLookAt(t *testing.T) {
 		platform = &chattest.Fake{}
 		a        = &App{Records: db, Looker: catchup.NewLooker(catchup.LookerDeps{Records: db, Now: func() time.Time { return now }})}
 	)
-	r := factsRunner(db, platform, func() status.Facts {
-		f := goodFacts(now)
-		f.Looks = a.lookFacts(t.Context())
-		return f
-	}, start.Add(-24*time.Hour), func() time.Time { return now })
+	// copyOf is a copy that starts at the time it is.
+	copyOf := func() *alerts.Runner {
+		return factsRunner(db, platform, func() status.Facts {
+			f := goodFacts(now)
+			f.Looks = a.lookFacts(t.Context())
+			return f
+		}, now, func() time.Time { return now })
+	}
+	r := copyOf()
 	// claimed gives the record that waits, claimed by a copy that looks.
 	claimed := func() records.Look {
 		t.Helper()
@@ -701,9 +708,37 @@ func TestAlertForARepositoryToLookAt(t *testing.T) {
 	if n := len(platform.CallsOf(chattest.OpEdit)); n != 0 {
 		t.Errorf("%d edits of an open alert", n)
 	}
+
+	// PullCue is restarted. The alert stays, and there is no second one.
+	start = now
+	r = copyOf()
+	check := func() {
+		t.Helper()
+		if err := r.Check(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check()
+	runTo(50*time.Minute, fails)
+	wantAlerts(t, platform, "after a restart", "⚠️ Warning: "+title)
+	if n := len(platform.CallsOf(chattest.OpEdit)); n != 0 {
+		t.Errorf("%d edits of an open alert after a restart", n)
+	}
 	if ended, err := db.EndLook(t.Context(), claimed()); err != nil || !ended {
 		t.Fatalf("ended %v, %v", ended, err)
 	}
-	runTo(10*time.Hour+15*time.Minute, nil)
+	runTo(65*time.Minute, nil)
 	wantAlerts(t, platform, "once the look is given up", "✅ Resolved: "+title)
+
+	// PullCue is stopped for five hours in the middle of a catch-up. The next copy has an
+	// hour before it says so.
+	missed()
+	now = now.Add(5 * time.Hour)
+	start = now
+	r = copyOf()
+	check()
+	runTo(time.Hour, fails)
+	wantAlerts(t, platform, "an hour after a stop", "✅ Resolved: "+title)
+	runTo(time.Hour+alerts.Interval, fails)
+	wantAlerts(t, platform, "more than an hour after a stop", "✅ Resolved: "+title, "⚠️ Warning: "+title)
 }

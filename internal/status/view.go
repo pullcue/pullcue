@@ -348,23 +348,36 @@ func answer(d Delivery) string {
 // intervals.
 const catchUpEvery = CatchUpStale / 4
 
-// catchUpProblem is the sentence for a deployment where no check for missed
-// webhooks has finished for longer than CatchUpStale, or "" if one has. A
-// copy that started later than the last check is given the same time from
-// its start, since PullCue may have been stopped in between.
-func catchUpProblem(c CatchUp, started, now time.Time) string {
-	from, since := started, "PullCue started at "+at(started)
-	if c.Found {
-		since = at(c.FinishedAt)
-		if c.FinishedAt.After(started) {
-			from = c.FinishedAt
-		}
+// stale reports whether something has gone on for longer than CatchUpStale. A copy that
+// started later than since is given the same time from its start, because PullCue may
+// have been stopped in between. known is false while such a copy still has some of it
+// left: the copies before it may have found a problem that is not over.
+func stale(since, started, now time.Time) (is, known bool) {
+	if now.Sub(since) <= CatchUpStale {
+		return false, true
 	}
-	if now.Sub(from) <= CatchUpStale {
-		return ""
+	is = now.Sub(started) > CatchUpStale
+	return is, is
+}
+
+// catchUpProblem is the sentence for a deployment where no check for missed
+// webhooks has finished for longer than CatchUpStale, or "" if there is no such
+// problem or, with known false, if this copy cannot tell.
+func catchUpProblem(c CatchUp, started, now time.Time) (problem string, known bool) {
+	if c.Err != nil {
+		return "", false
+	}
+	// The time is zero if none has ever finished, so that is stale too.
+	is, known := stale(c.FinishedAt, started, now)
+	if !is {
+		return "", known
+	}
+	since := at(c.FinishedAt)
+	if !c.Found {
+		since = "PullCue started at " + at(started)
 	}
 	return "No check for missed webhooks has finished since " + since +
-		", so PullCue may have missed webhooks without knowing it. The log says why no check has finished."
+		", so PullCue may have missed webhooks without knowing it. The log says why no check has finished.", true
 }
 
 // looksWaiting says how many repositories are still to be looked at, and since when
@@ -379,19 +392,23 @@ func looksWaiting(l Looks) string {
 }
 
 // looksProblem is the lines for repositories that are still to be looked at, one of
-// them for longer than looksOverdue, or none if there is no such repository. They are
-// true whatever keeps the look: a call that fails, a suspended installation, which can
-// keep it for days, or the number of pull requests.
-func looksProblem(l Looks, now time.Time) []string {
-	if l.Waiting == 0 || now.Sub(l.Oldest) <= looksOverdue {
-		return nil
+// them for longer than CatchUpStale, or none if there is no such repository or, with
+// known false, if this copy cannot tell. They are true whatever keeps the look: a call
+// that fails, a suspended installation, which can keep it for days, or the number of
+// pull requests.
+func looksProblem(l Looks, started, now time.Time) (lines []string, known bool) {
+	if l.Err != nil || l.Waiting == 0 {
+		return nil, l.Err == nil
+	}
+	if is, known := stale(l.Oldest, started, now); !is {
+		return nil, known
 	}
 	why := "PullCue keeps trying. If a try has failed, the log says why."
 	if !l.HeldUntil.IsZero() {
 		why = "GitHub limits how many calls PullCue can make for that repository's account, so PullCue waits until " +
 			at(l.HeldUntil) + " before it goes on there."
 	}
-	return []string{looksWaiting(l) + ", so some notifications may not have been sent.", why}
+	return []string{looksWaiting(l) + ", so some notifications may not have been sent.", why}, true
 }
 
 // missedRow shows the last finished check for missed webhooks, and the repositories
@@ -407,10 +424,10 @@ func missedRow(c CatchUp, l Looks, started, now time.Time) row {
 	default:
 		r.line(what + " The last check finished at " + at(c.FinishedAt) + ".")
 	}
-	if p := catchUpProblem(c, started, now); c.Err == nil && p != "" {
+	if p, _ := catchUpProblem(c, started, now); p != "" {
 		r.problem(p)
 	}
-	overdue := looksProblem(l, now)
+	overdue, _ := looksProblem(l, started, now)
 	switch {
 	case l.Err != nil:
 		r.problem("PullCue could not check which repositories are still to be looked at: " + l.Err.Error())

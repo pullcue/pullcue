@@ -836,6 +836,17 @@ func TestRepositoriesToLookAt(t *testing.T) {
 		})
 	}
 
+	// A copy that started in between is given the hour from its start.
+	for _, tt := range []struct {
+		started time.Time
+		problem bool
+	}{{hour, false}, {hour.Add(-time.Second), true}} {
+		r := missedRow(healthy().CatchUp, Looks{Waiting: 1, Oldest: drawn.Add(-24 * time.Hour)}, tt.started, drawn)
+		if r.Problem() != tt.problem || !strings.Contains(r.Lines[1].Text, "The repository has been waiting since 2026-12-16 10:00:00 UTC") {
+			t.Errorf("started at %v: %+v, want a problem: %v", tt.started, r.Lines, tt.problem)
+		}
+	}
+
 	// What could be read is shown beside what could not.
 	f := healthy()
 	f.CatchUp, f.Looks = CatchUp{Err: errRead}, Looks{Waiting: 1, Oldest: fresh}
