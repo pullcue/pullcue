@@ -391,13 +391,21 @@ func toAskFor(missed []*group) []*group {
 }
 
 // toProve picks the webhook that a pass asks for when it has asked for no other, if the
-// newest attempt in the log was not accepted. Without it the log would show nothing but
-// failures until something happens on GitHub, and nobody could tell whether GitHub
-// reaches PullCue. It is the newest that was missed, whatever todoFor says of it, but for
-// one that the pass has just given up. It is never one from before PullCue's first start,
-// for the reason that AsksAfterSetup gives, so one with no known time is left out.
+// newest attempt was not accepted, of those that AsksAgain names. Without it they would be
+// nothing but failures until something happens on GitHub, and nobody could tell whether
+// GitHub reaches PullCue. The status page and the alerts go by the same attempts, so an
+// accepted ping does not count.
+//
+// It is the newest that was missed, whatever todoFor says of it, but for one that the pass
+// has just given up. It is never one from before PullCue's first start, for the reason that
+// AsksAfterSetup gives, so one with no known time is left out.
 func toProve(attempts []githubapp.Attempt, missed []*group, c records.CatchUp) []*group {
-	if len(missed) == 0 || c.SetupPending || slices.MaxFunc(attempts, order).OK() {
+	if len(missed) == 0 || c.SetupPending {
+		return nil
+	}
+	// Each webhook in missed has one of these.
+	counted := slices.DeleteFunc(slices.Clone(attempts), func(a githubapp.Attempt) bool { return !AsksAgain(a) })
+	if slices.MaxFunc(counted, order).OK() {
 		return nil
 	}
 	var newest *group

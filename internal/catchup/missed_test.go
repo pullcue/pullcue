@@ -248,6 +248,17 @@ func TestProvingTheEndpoint(t *testing.T) {
 			f.log.fail("a", "pull_request", at(1))
 			f.log.ok("b", "check_run.created", at(2))
 		}, ""},
+		// The status page and the alerts do not count it.
+		{"someone tests the endpoint with a ping, which is accepted", func(_ *testing.T, f *fixture) {
+			f.log.fail("b", "pull_request", at(1))
+			f.log.fail("ping", "ping", at(2))
+			f.log.ok("ping", "ping", at(3))
+		}, "b"},
+		{"a ping is accepted after a newer webhook was", func(_ *testing.T, f *fixture) {
+			f.log.fail("a", "pull_request", at(1))
+			f.log.ok("b", "pull_request", at(2))
+			f.log.ok("ping", "ping", at(3))
+		}, ""},
 		{"an older attempt was accepted", func(_ *testing.T, f *fixture) {
 			f.log.ok("b", "check_run.created", at(1))
 			f.log.fail("a", "pull_request", at(2))
