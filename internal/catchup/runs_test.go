@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -35,13 +36,17 @@ func mergedAs(number int, at time.Time, sha, base string) githubapp.PullRequest 
 }
 
 // teller is the delivery that toDesk stands for, as the queue's worker uses it. It
-// notes what it is given to tell.
+// notes what it is given to tell. The worker gives it the jobs of several destinations at
+// once.
 type teller struct {
 	toDesk
+	mu   sync.Mutex
 	told []string
 }
 
 func (d *teller) Handle(_ context.Context, job queue.Job) (res queue.Result) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	for _, it := range job.Items {
 		r := queue.ItemResult{Notes: it.Notes, State: it.State}
 		if it.Level == queue.Tell {
