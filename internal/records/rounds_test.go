@@ -64,6 +64,7 @@ var roundsTests = []struct {
 	{"failures", testRoundFailures},
 	{"a full record", testRoundsFull},
 	{"deleting", testRoundsDeleting},
+	{"marking the catch-up record", testChangeCatchUp},
 }
 
 // roundsFixture is a store with the record of rounds of one installation, 7.
@@ -623,5 +624,53 @@ func TestRoundsStoreFails(t *testing.T) {
 	}
 	if _, err := New(brokenStore{m, true}).AddRounds(testCtx, 9, 1, at(0), at(0)); !errors.Is(err, errBroken) {
 		t.Errorf("AddRounds when a read fails = %v", err)
+	}
+}
+
+// Two changes of the catch-up record at once, of which one marks that the rounds have
+// begun, are both kept.
+func testChangeCatchUp(f roundsFixture) {
+	db := f.db()
+	begun := func(c *CatchUp) { c.RoundsBegun = true }
+	if err := db.ChangeCatchUp(testCtx, begun); !errors.Is(err, store.ErrNotFound) {
+		f.Errorf("a change of a record that is not there = %v", err)
+	}
+	want := CatchUp{ReadTo: at(0), FinishedAt: at(0), FirstStart: at(-5), SetupPending: true}
+	if err := db.PutCatchUp(testCtx, want); err != nil {
+		f.Fatal(err)
+	}
+	calls := 0
+	if err := db.ChangeCatchUp(testCtx, func(c *CatchUp) {
+		// The other change is made after this one has read the record.
+		if calls++; calls == 1 {
+			if err := db.ChangeCatchUp(testCtx, begun); err != nil {
+				f.Error(err)
+			}
+		}
+		c.FinishedAt, c.SetupPending = at(5), false
+	}); err != nil {
+		f.Fatal(err)
+	}
+	want.FinishedAt, want.SetupPending, want.RoundsBegun = at(5), false, true
+	if got, _, err := db.CatchUp(testCtx); err != nil || got != want || calls != 2 {
+		f.Errorf("after %d calls the record is %+v, %v; want %+v after 2", calls, got, err, want)
+	}
+}
+
+func TestBegun(t *testing.T) {
+	for _, tt := range []struct {
+		name                               string
+		finishedStart, finishedAt, beganAt int
+		want                               bool
+	}{
+		{"no round yet", 0, 0, 0, false},
+		{"in the first round", 0, 0, 5, true},
+		{"after a round", 5, 6, 5, true},
+		{"in a later round", 5, 6, 10, true},
+	} {
+		r := Rounds{FinishedStart: at(tt.finishedStart), FinishedAt: at(tt.finishedAt), BeganAt: at(tt.beganAt)}
+		if got := r.Begun(); got != tt.want {
+			t.Errorf("%s: %v, want %v", tt.name, got, tt.want)
+		}
 	}
 }

@@ -767,6 +767,40 @@ func TestAnUpgradeInTwoGoes(t *testing.T) {
 	})
 }
 
+// In an upgrade with several copies, one of 0.1.0 writes the catch-up record without the
+// mark while the rounds go on. It is marked again, and an installation that is added
+// meanwhile is new all the same.
+func TestAnOldCopyDuringAnUpgrade(t *testing.T) {
+	inBubble(t, func(f *fixture) {
+		old := records.CatchUp{ReadTo: at(-90), FinishedAt: at(-90), FirstStart: at(-3 * day)}
+		if err := f.db.PutCatchUp(ctx, old); err != nil {
+			t.Fatal(err)
+		}
+		f.gh.Before = func(op string, _ int64, _ int) error {
+			if op == "search" {
+				time.Sleep(time.Second)
+			}
+			return nil
+		}
+		p := f.copyOf()
+		f.run(p)
+		old.ReadTo, old.FinishedAt = at(3), at(3)
+		if err := f.db.PutCatchUp(ctx, old); err != nil {
+			t.Fatal(err)
+		}
+		f.gh.Accounts = append(f.gh.Accounts, account(8, "beta"))
+		f.until(at(5))
+		f.run(p)
+		if got := f.record(8); !got.FirstSeen.Equal(at(5)) || !got.FinishedStart.Equal(at(5)) {
+			t.Errorf("the record of the installation added is %+v, want it new", got)
+		}
+		old.RoundsBegun = true
+		if c, _, err := f.db.CatchUp(ctx); err != nil || c != old {
+			t.Errorf("the catch-up record is %+v, %v; want %+v", c, err, old)
+		}
+	})
+}
+
 // noCreate fails to create one record.
 type noCreate struct {
 	*store.Memory

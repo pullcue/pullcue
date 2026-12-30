@@ -4,7 +4,6 @@
 package records
 
 import (
-	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -28,34 +27,6 @@ func TestCatchUpRecord(t *testing.T) {
 	got, found, err := db.CatchUp(testCtx)
 	if err != nil || !found || !got.ReadTo.Equal(want.ReadTo) || !got.FinishedAt.Equal(want.FinishedAt) {
 		t.Errorf("CatchUp = %+v, %v, %v; want %+v", got, found, err, want)
-	}
-}
-
-// Two changes at once are both kept.
-func TestChangeCatchUp(t *testing.T) {
-	s := &lateStore{Memory: store.NewMemory()}
-	db, other := New(s), New(s.Memory)
-	change := func(db *DB, f func(*CatchUp)) error { return db.ChangeCatchUp(testCtx, f) }
-	begun := func(c *CatchUp) { c.RoundsBegun = true }
-	if err := change(db, begun); !errors.Is(err, store.ErrNotFound) {
-		t.Errorf("a change of a record that is not there = %v", err)
-	}
-	want := CatchUp{ReadTo: linked, FinishedAt: linked, FirstStart: linked, SetupPending: true}
-	if err := db.PutCatchUp(testCtx, want); err != nil {
-		t.Fatal(err)
-	}
-	s.before = func() {
-		if err := change(other, begun); err != nil {
-			t.Error(err)
-		}
-	}
-	later := linked.Add(time.Hour)
-	if err := change(db, func(c *CatchUp) { c.FinishedAt, c.SetupPending = later, false }); err != nil {
-		t.Fatal(err)
-	}
-	want.FinishedAt, want.SetupPending, want.RoundsBegun = later, false, true
-	if got, _, err := db.CatchUp(testCtx); err != nil || got != want {
-		t.Errorf("the record is %+v, %v; want %+v", got, err, want)
 	}
 }
 

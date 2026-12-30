@@ -78,6 +78,9 @@ type Rounds struct {
 	version store.Version
 }
 
+// Begun reports whether a round has begun since the record was made.
+func (r Rounds) Begun() bool { return !r.BeganAt.Equal(r.FinishedAt) }
+
 // FailingPR is a pull request whose work failed when a round last did it. Each round
 // tries it again, whether or not GitHub says that it was updated.
 type FailingPR struct {

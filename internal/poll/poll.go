@@ -71,11 +71,9 @@ type Poller struct {
 	// id names this copy of PullCue in the claim of a round.
 	id string
 
-	// Only Run, which does not overlap with itself, uses these. begun is whether the
-	// catch-up record is known to say that the rounds have begun. told is the wait that
-	// was last logged for each installation, by its ID.
-	begun bool
-	told  map[int64]WaitError
+	// told is the wait that was last logged for each installation, by its ID. Only Run,
+	// which does not overlap with itself, uses it.
+	told map[int64]WaitError
 
 	// nothing holds the answers that led to nothing, and since is when it was last
 	// emptied. The work on several pull requests at once adds to it.
@@ -145,26 +143,29 @@ func (p *Poller) Run(ctx context.Context) error {
 //
 // The first time that PullCue runs with rounds on a store that it has used before, it
 // knows the installations already. Their first rounds go on from where the catch-up
-// passes had read to, which the catch-up record says. It is marked then, so that this
-// happens once.
+// passes had read to, which the catch-up record says. That holds until a round has
+// begun, which is once every such installation has its record. The catch-up record is
+// marked then, and a pass moves its time on again.
+//
+// In an upgrade with several copies, one of 0.1.0 can write the catch-up record without
+// the mark afterwards. It is marked again at the next run.
 func (p *Poller) rounds(ctx context.Context, served []githubapp.Installation) ([]records.Rounds, error) {
 	rounds, damaged, err := p.db.Rounds(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("reading the records of rounds: %w", err)
 	}
 	now := p.now()
-	firstSeen, finished, upgraded := now, now, false
-	if !p.begun {
-		c, found, err := p.db.CatchUp(ctx)
-		// The catch-up passes fail on a damaged record, and log it.
-		if _, bad := errors.AsType[*records.DamagedError](err); err != nil && !bad {
-			return nil, fmt.Errorf("reading the catch-up record: %w", err)
-		}
-		if found && !c.RoundsBegun {
-			upgraded, firstSeen, finished = true, c.FirstStart, c.ReadTo
-			if firstSeen.IsZero() {
-				firstSeen = c.ReadTo
-			}
+	c, found, err := p.db.CatchUp(ctx)
+	// The catch-up passes fail on a damaged record, and log it.
+	if _, bad := errors.AsType[*records.DamagedError](err); err != nil && !bad {
+		return nil, fmt.Errorf("reading the catch-up record: %w", err)
+	}
+	unmarked := err == nil && found && !c.RoundsBegun
+	firstSeen, finished := now, now
+	if unmarked && !slices.ContainsFunc(rounds, records.Rounds.Begun) {
+		firstSeen, finished = c.FirstStart, c.ReadTo
+		if firstSeen.IsZero() {
+			firstSeen = c.ReadTo
 		}
 	}
 	made := false
@@ -188,12 +189,11 @@ func (p *Poller) rounds(ctx context.Context, served []githubapp.Installation) ([
 		}
 		p.log.Info("PullCue begins to ask GitHub which pull requests of an account changed", attrs...)
 	}
-	if upgraded {
+	if unmarked {
 		if err := p.db.ChangeCatchUp(ctx, func(c *records.CatchUp) { c.RoundsBegun = true }); err != nil {
 			return nil, fmt.Errorf("writing that the rounds have begun: %w", err)
 		}
 	}
-	p.begun = true
 	if !made {
 		return rounds, nil
 	}
