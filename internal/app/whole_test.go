@@ -1133,6 +1133,34 @@ func TestWholeOtherEndsOfAnOutage(t *testing.T) {
 			}
 			return c.stop
 		},
+		// 0.1.0 read what it had missed in GitHub's log, and could not look at the
+		// repository for more than a day. The records are as it left them.
+		"an upgrade from 0.1.0": func(t *testing.T, s *site) func() {
+			missed := time.Now().Add(-65 * time.Minute).UTC().Format(time.RFC3339)
+			time.Sleep(26 * time.Hour)
+			now := time.Now().UTC().Format(time.RFC3339)
+			for _, key := range []string{records.RoundsKey(wholeInstallation), "catchup"} {
+				if err := s.st.Delete(t.Context(), key); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for key, value := range map[string]string{
+				"catchup": fmt.Sprintf(`{"read_to":%q,"finished_at":%[1]q,"first_start":"2000-01-01T00:00:00Z"}`, now),
+				"looks/193863221/1499947447": fmt.Sprintf(`{"installation_id":193863221,"repository_id":1499947447,"first_missed":%q,"newest_missed":%[1]q,`+
+					`"mark":%[1]q,"waiting_since":%[1]q,"retry_at":%q,"fails":75,"count":1,"added_at":%[1]q}`, missed, now),
+				"retries/guid-4": fmt.Sprintf(`{"first_asked":%q,"first_delivered":%[1]q}`, missed),
+			} {
+				if _, err := s.st.Create(t.Context(), store.Record{Key: key, Value: []byte(value)}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			c := s.start("b", parts{})
+			s.hub.to = c.handler
+			if err := c.catchUp.Pass(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			return c.stop
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			onEachStore(t, func(t *testing.T, st store.Store) {

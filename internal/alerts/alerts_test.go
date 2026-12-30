@@ -432,7 +432,7 @@ func TestPutRightDuringAStop(t *testing.T) {
 	w.set(failing)
 	w.start("a").first().ticks(1)
 	w.pass(time.Hour)
-	// The log still shows the failures until catch-up has had its chance.
+	// The log still shows the failures until GitHub has sent another webhook.
 	c := w.start("a").first()
 	c.ticks(1)
 	w.set()
