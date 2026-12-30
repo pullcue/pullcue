@@ -274,6 +274,10 @@ func TestRunsThatCannotBeRead(t *testing.T) {
 	t.Run("no permission", func(t *testing.T) {
 		inOutage(t, store.NewMemory(), func(o *outage) {
 			five(o)
+			for i, id := range []int64{101, 102} {
+				o.gh.repo(id).put(at(1), mergedAs(1, at(1), "m1", "main"))
+				o.missed(int64(7+i), id, at(0))
+			}
 			o.gh.before = func(op string, _ int64, _ int) error {
 				if strings.HasPrefix(op, "runs") {
 					return fmt.Errorf("GitHub: %w", githubapp.ErrNoPermission)
@@ -282,16 +286,22 @@ func TestRunsThatCannotBeRead(t *testing.T) {
 			}
 			k := o.copyOf()
 			o.run(k)
-			o.wantLooked(100)
-			line := `msg="the GitHub App may not read a repository's workflow runs, so nobody is told of a workflow that fails there after a merge; an owner of the account has to approve its Actions permission in GitHub's settings" ` +
-				`installation=7 repository=acme/r100 repository_id=100 err="GitHub: the installation does not have the permission"`
-			o.wantLines("WARN", line)
-			o.wantLines("ERROR")
-			// The next look says it again.
+			o.wantLooked(100, 101, 102)
+			// Another look at the same account's repositories does not say it again.
 			o.missed(7, 100, at(20))
 			o.run(k)
 			o.wantLooked(100)
-			o.wantLines("WARN", line, line)
+			o.wantLines("ERROR")
+			line := func(installation, repository int) string {
+				return fmt.Sprintf(`msg="the GitHub App lacks the Actions permission in an account, so nobody is told of a workflow that fails there after a merge; `+
+					`what to do is at https://pullcue.dev/docs/installation/maintenance/#new-permissions-after-an-upgrade" `+
+					`installation=%d repository=acme/r%d repository_id=%[2]d err="GitHub: the installation does not have the permission"`, installation, repository)
+			}
+			o.wantLines("WARN", line(7, 100), line(8, 102))
+			// PullCue says it again after a start.
+			o.missed(7, 100, at(25))
+			o.run(o.copyOf())
+			o.wantLines("WARN", line(7, 100), line(8, 102), line(7, 100))
 		})
 	})
 }

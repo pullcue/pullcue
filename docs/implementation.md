@@ -1153,7 +1153,7 @@ A line's `component` names the part of PullCue that wrote it, in the text log an
 | `queue` | Sending what is queued: what came of each notification, a refusal by Slack included, and the tries that failed |
 | `notify` | Showing a notification in Slack: an edit or a reaction that Slack refused, and what the message had to leave out |
 | `catchup` | [Catch-up](#the-catch-up-pass) |
-| `look` | The looks at the repositories that missed webhooks: how each ended, and why those of an account wait |
+| `look` | The looks at the repositories that missed webhooks: how each ended, the pull requests that are left out, why the looks of an account wait, a record of a look that is damaged, and an account where the GitHub App may not read workflow runs |
 | `rules` | Checks and saves of a channel rule that failed, announcements in its channel that could not be sent, and pings removed. What people do to rules is under `slackui` |
 | `settings` | Checks and saves of a subscription that failed. What people choose is under `slackui` |
 | `linking` | Each step of linking an account, and links that PullCue removes |
