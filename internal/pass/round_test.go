@@ -315,31 +315,58 @@ func TestARoundAtAPullRequestNeverSeen(t *testing.T) {
 	}
 }
 
-// ToldByRound counts the passes that tell people of something no webhook had told of.
-func TestToldByRound(t *testing.T) {
-	e := newEnv(t)
-	e.addRule(t, rule(chan1, true))
-	told := 0
-	e.r.ToldByRound = func() { told++ }
-	want := func(when string, n int) {
-		t.Helper()
-		e.settle()
-		if told != n {
-			t.Errorf("%s: %d counted, want %d", when, told, n)
+// An entry names the webhook that led to it, also if a wait for labels came in between.
+// One that a round led to names none, and that is how what a round found is counted.
+func TestAnEntryNamesItsWebhook(t *testing.T) {
+	handle := func(e *env, ev githubapp.Event, guid string) {
+		if err := e.r.Handle(ctx, githubapp.Delivery{GUID: guid, Event: ev}, e.now); err != nil {
+			e.t.Fatal(err)
 		}
 	}
-	e.deliver(t, teamed(open()))
-	want("a webhook that has a post sent", 0)
-	e.roundPass(t, teamed(open()))
-	want("a round that finds nothing", 0)
-	e.roundPass(t, teamed(withChecks(requiredFailed)))
-	want("a round that finds a failed check", 1)
-	e.roundPass(t, teamed(withChecks(requiredFailed)))
-	want("the next round", 1)
-	e.roundPass(t, draft(teamed(open())))
-	want("a round that only draws the post again", 1)
-	if len(e.edits()) != 1 {
-		t.Errorf("edits = %q, want the post drawn again", e.edits())
+	webhook := func(e *env, pr githubapp.PullRequest) { e.gh.set(pr); handle(e, aboutPR, guid) }
+	round := func(e *env, pr githubapp.PullRequest) { e.roundPass(e.t, pr) }
+	for _, by := range []struct {
+		name string
+		pass func(*env, githubapp.PullRequest)
+		guid string
+	}{{"a webhook", webhook, guid}, {"a round", round, ""}} {
+		for what, find := range map[string]func(e *env){
+			"a post and a failed check": func(e *env) {
+				e.addRule(e.t, rule(chan1, false))
+				by.pass(e, withChecks(requiredFailed))
+			},
+			"a post that waited": func(e *env) {
+				e.addRule(e.t, skipping(rule(chan1, false), "wip"))
+				by.pass(e, created(open(), e.now))
+				if n := len(e.queued()); n > 0 {
+					e.t.Fatalf("%d entries before the wait is over, want none", n)
+				}
+				e.now = e.now.Add(2 * time.Minute)
+				if err := e.r.WaitsOver(ctx); err != nil {
+					e.t.Fatal(err)
+				}
+			},
+			// A round hands a run over as it does here.
+			"a workflow run": func(e *env) {
+				by.pass(e, mergedPR())
+				handle(e, failedRun(time.Minute), by.guid)
+			},
+		} {
+			t.Run(by.name+" and "+what, func(t *testing.T) {
+				e := newEnv(t)
+				e.t = t
+				find(e)
+				entries := e.queued()
+				if len(entries) == 0 {
+					t.Fatal("nothing is queued")
+				}
+				for _, en := range entries {
+					if en.GitHubDelivery != by.guid {
+						t.Errorf("%s names the webhook %q, want %q", en.Event, en.GitHubDelivery, by.guid)
+					}
+				}
+			})
+		}
 	}
 }
 

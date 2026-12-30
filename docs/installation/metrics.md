@@ -104,7 +104,7 @@ spec:
 | `pullcue_store_operations_total` | `operation`, `outcome` | Operations on the data store |
 | `pullcue_store_operation_duration_seconds` | `operation`, `outcome` | A histogram of how long they took |
 | `pullcue_catchup_last_success_timestamp_seconds` | None | When PullCue last finished checking with GitHub for webhooks it missed, as a Unix time. It checks every 15 minutes. Whether it has also looked at the repositories they came from is on the [status page](status-page.md#what-the-page-shows) |
-| `pullcue_catchup_changes_total` | None | Changes that people were told of because PullCue asked GitHub what changed, and not because of a webhook |
+| `pullcue_catchup_notifications_total` | None | Notifications that were sent because PullCue asked GitHub what changed, and not because of a webhook |
 
 The metrics that begin `go_` and `process_` are the usual ones of Prometheus's Go client, such as `process_resident_memory_bytes`.
 

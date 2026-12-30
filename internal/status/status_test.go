@@ -772,10 +772,10 @@ func TestMissedWebhooks(t *testing.T) {
 				"!PullCue has not been able to check 2 pull requests in acme since 2026-12-17 08:59:59 UTC. It keeps trying, and the log says what fails."}},
 		{"the accounts not known for more than an hour", Rounds{}, time.Time{},
 			[]string{what, "!PullCue started at 2026-12-17 08:59:59 UTC and has not been able to read since then which accounts the GitHub App is installed on."}},
-		{"what was found", Rounds{Listed: true, Accounts: []Account{acme}, Told: 3}, time.Time{},
-			[]string{what + " It last finished at 2026-12-17 09:58:00 UTC.", "Since it started, PullCue has told people of 3 changes that it found this way."}},
-		{"one change found", Rounds{Listed: true, Accounts: []Account{acme}, Told: 1}, time.Time{},
-			[]string{what + " It last finished at 2026-12-17 09:58:00 UTC.", "Since it started, PullCue has told people of 1 change that it found this way."}},
+		{"three notifications", Rounds{Listed: true, Accounts: []Account{acme}, Told: 3}, time.Time{},
+			[]string{what + " It last finished at 2026-12-17 09:58:00 UTC.", "Since it started, PullCue has sent 3 notifications because of what it found this way."}},
+		{"one notification", Rounds{Listed: true, Accounts: []Account{acme}, Told: 1}, time.Time{},
+			[]string{what + " It last finished at 2026-12-17 09:58:00 UTC.", "Since it started, PullCue has sent 1 notification because of what it found this way."}},
 		{"unread", Rounds{Err: errRead}, time.Time{}, []string{"!PullCue could not check this: context deadline exceeded"}},
 	}
 	for _, tt := range tests {

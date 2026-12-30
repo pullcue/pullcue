@@ -36,7 +36,7 @@ var labels = map[string][]string{
 	"pullcue_store_operations_total":                 {"operation", "outcome"},
 	"pullcue_store_operation_duration_seconds":       {"operation", "outcome"},
 	"pullcue_catchup_last_success_timestamp_seconds": nil,
-	"pullcue_catchup_changes_total":                  nil,
+	"pullcue_catchup_notifications_total":            nil,
 }
 
 // descParts takes the name, the fixed labels and the others from the text of a
@@ -54,7 +54,7 @@ func full() *Metrics {
 	m.SlackSocket(true)
 	m.StoreOperation("get", "ok", time.Millisecond)
 	m.CaughtUp(time.Unix(1700000000, 0))
-	m.CaughtUpChange()
+	m.CaughtUpNotification()
 	return m
 }
 
@@ -222,7 +222,7 @@ func TestHandler(t *testing.T) {
 		"pullcue_slack_socket_connected 1",
 		`pullcue_store_operations_total{operation="get",outcome="ok"} 1`,
 		"pullcue_catchup_last_success_timestamp_seconds 1.7e+09",
-		"pullcue_catchup_changes_total 1",
+		"pullcue_catchup_notifications_total 1",
 		"go_goroutines ",
 		"process_start_time_seconds ",
 	} {

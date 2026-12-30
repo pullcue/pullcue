@@ -89,7 +89,7 @@ type App struct {
 	// opened and before anything is served.
 	statusAddr net.Addr
 
-	// told counts the changes that people were told of because a round found them.
+	// told counts the notifications that were sent because of what a round found.
 	told atomic.Int64
 	// uninstall removes the GitHub App from the accounts that do not own it.
 	uninstall *uninstaller
@@ -178,10 +178,7 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 		Name:       copyName(),
 		Now:        time.Now,
 		Log:        log.With("component", "queue"),
-		Count: func(e records.Entry, outcome string) {
-			m.Notification(string(e.Event), string(e.Delivery), outcome)
-		},
-		Behind: func(ctx context.Context, before time.Time) (bool, error) { return poller.Behind(ctx, before) },
+		Behind:     func(ctx context.Context, before time.Time) (bool, error) { return poller.Behind(ctx, before) },
 	})
 	passes := pass.NewRunner(pass.Deps{
 		Records:    db,
@@ -241,9 +238,12 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 		log:       log,
 	}
 	a.Webhooks.Observe = m.Webhook
-	a.Passes.ToldByRound = func() {
-		a.told.Add(1)
-		m.CaughtUpChange()
+	a.Worker.Count = func(e records.Entry, outcome string) {
+		m.Notification(string(e.Event), string(e.Delivery), outcome)
+		if outcome == "told" && e.GitHubDelivery == "" {
+			a.told.Add(1)
+			m.CaughtUpNotification()
+		}
 	}
 	a.UI = slackui.New(slackui.Deps{Linker: linker, Records: db, Rules: ruleService, Settings: settingsService,
 		Delivery: SlackDelivery, PeopleLeft: a.PeopleLeft, Views: slack, Sender: slack, Log: log.With("component", "slackui"), GitHubWeb: cfg.GitHub.WebURL})

@@ -43,16 +43,16 @@ var (
 type Metrics struct {
 	registry *prometheus.Registry
 
-	webhooks        *prometheus.CounterVec
-	webhookDuration *prometheus.HistogramVec
-	notifications   *prometheus.CounterVec
-	github          calls
-	limits          *limits
-	slack           calls
-	socket          *prometheus.GaugeVec
-	store           calls
-	caughtUp        *prometheus.GaugeVec
-	caughtUpChanges *prometheus.CounterVec
+	webhooks              *prometheus.CounterVec
+	webhookDuration       *prometheus.HistogramVec
+	notifications         *prometheus.CounterVec
+	github                calls
+	limits                *limits
+	slack                 calls
+	socket                *prometheus.GaugeVec
+	store                 calls
+	caughtUp              *prometheus.GaugeVec
+	caughtUpNotifications *prometheus.CounterVec
 }
 
 // New returns the metrics of a copy of the version. Until StartCounts is called or
@@ -85,9 +85,9 @@ func New(version string) *Metrics {
 			Name: "pullcue_catchup_last_success_timestamp_seconds",
 			Help: "When PullCue last finished asking GitHub what changed, in seconds since 1970.",
 		}, nil),
-		caughtUpChanges: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Name: "pullcue_catchup_changes_total",
-			Help: "Changes that people were told of because PullCue asked GitHub, and not because of a webhook.",
+		caughtUpNotifications: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "pullcue_catchup_notifications_total",
+			Help: "Notifications that were sent because PullCue asked GitHub what changed, and not because of a webhook.",
 		}, nil),
 	}
 	build := prometheus.NewGaugeVec(prometheus.GaugeOpts{
@@ -98,7 +98,7 @@ func New(version string) *Metrics {
 	m.registry.MustRegister(
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
-		build, m.webhooks, m.webhookDuration, m.notifications, m.limits, m.socket, m.caughtUp, m.caughtUpChanges,
+		build, m.webhooks, m.webhookDuration, m.notifications, m.limits, m.socket, m.caughtUp, m.caughtUpNotifications,
 		m.github.total, m.github.duration, m.slack.total, m.slack.duration, m.store.total, m.store.duration,
 	)
 	return m
@@ -163,8 +163,9 @@ func (m *Metrics) CaughtUp(at time.Time) {
 	m.caughtUp.WithLabelValues().Set(float64(at.Unix()))
 }
 
-// CaughtUpChange counts a change that people were told of because PullCue asked GitHub.
-func (m *Metrics) CaughtUpChange() { m.caughtUpChanges.WithLabelValues().Inc() }
+// CaughtUpNotification counts a notification that was sent because PullCue asked GitHub what
+// changed.
+func (m *Metrics) CaughtUpNotification() { m.caughtUpNotifications.WithLabelValues().Inc() }
 
 // calls counts calls of one sort and how long they take.
 type calls struct {

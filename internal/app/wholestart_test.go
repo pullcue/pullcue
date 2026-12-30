@@ -162,7 +162,7 @@ func TestStartMakesARound(t *testing.T) {
 	}
 	<-logs.seen
 	_, counts := fetch(t, logged(t, logs.String(), `msg="Prometheus metrics are being served" addr=(\S+)`), "/metrics")
-	if want := "\npullcue_catchup_changes_total 1\n"; !strings.Contains(counts, want) {
+	if want := "\npullcue_catchup_notifications_total 1\n"; !strings.Contains(counts, want) {
 		t.Errorf("the metrics lack %q:\n%s", want, counts)
 	}
 	cancel()

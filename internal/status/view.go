@@ -102,7 +102,7 @@ func (p page) Mentions() []mention {
 
 // copiesNote says which rows are about this copy alone.
 const copiesNote = "If you run several copies of PullCue, each has its own connection to Slack. " +
-	"“Connection to Slack”, “Version”, how many changes “Missed webhooks” counts, what “Notifications” says about sending and whether the last alert could be posted are about the copy that answered this request."
+	"“Connection to Slack”, “Version”, how many notifications “Missed webhooks” counts, what “Notifications” says about sending and whether the last alert could be posted are about the copy that answered this request."
 
 // view turns the facts, this copy's state and the time the page is drawn
 // into the page.
@@ -463,7 +463,7 @@ func missedRow(rs Rounds, started, now time.Time) row {
 		}
 	}
 	if rs.Told > 0 {
-		r.line("Since it started, PullCue has told people of " + count(rs.Told, "change", "changes") + " that it found this way.")
+		r.line("Since it started, PullCue has sent " + count(rs.Told, "notification", "notifications") + " because of what it found this way.")
 	}
 	return r
 }

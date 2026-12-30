@@ -62,8 +62,7 @@ type Input struct {
 	// of a wait for labels it is when the wait was due to end. In a round's pass it
 	// is the time that the round dates what it finds at.
 	Happened time.Time
-	// GitHubDelivery is GitHub's ID of that webhook, for the log. It is empty in a
-	// round's pass.
+	// GitHubDelivery is GitHub's ID of that webhook. It is empty in a round's pass.
 	GitHubDelivery string
 	Now            time.Time
 	// Life is a random value, for the record if it has none.

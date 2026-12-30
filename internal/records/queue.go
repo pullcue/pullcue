@@ -144,8 +144,8 @@ type Entry struct {
 	// Happened is when the event took place, as far as the webhook that led to
 	// the entry says. It is late by this time.
 	Happened time.Time
-	// GitHubDelivery is GitHub's ID of that webhook, for the log. It is empty if it
-	// is not known.
+	// GitHubDelivery is GitHub's ID of that webhook. It is empty if a round led to the
+	// entry, and no webhook.
 	GitHubDelivery string
 }
 

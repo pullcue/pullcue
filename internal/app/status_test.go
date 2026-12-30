@@ -584,8 +584,10 @@ func TestRoundFacts(t *testing.T) {
 	}
 	until := time.Now().Add(30 * time.Minute)
 	a.GitHub.ObserveLimit(githubapp.Limit{Installation: 8, Resource: "graphql", Remaining: 1, Total: 5000, Reset: until})
-	a.Passes.ToldByRound()
-	a.Passes.ToldByRound()
+	// Two were sent because of what a round found.
+	for _, e := range []struct{ guid, outcome string }{{"", "told"}, {"", "told"}, {"", "not_told"}, {"", "refused"}, {"guid-1", "told"}} {
+		a.Worker.Count(records.Entry{Event: records.EventMerged, GitHubDelivery: e.guid}, e.outcome)
+	}
 
 	got := a.roundFacts(t.Context())
 	if got.Err != nil || !got.Listed || got.Told != 2 || len(got.Accounts) != 4 {
@@ -606,7 +608,7 @@ func TestRoundFacts(t *testing.T) {
 		t.Errorf("got %+v, want an account that PullCue has not asked about, and no wait", just)
 	}
 	if body := getStatus(t, a); !strings.Contains(body, "PullCue does not ask about gone, because the installation there is suspended.") ||
-		!strings.Contains(body, "Since it started, PullCue has told people of 2 changes that it found this way.") {
+		!strings.Contains(body, "Since it started, PullCue has sent 2 notifications because of what it found this way.") {
 		t.Errorf("the page does not say how the rounds stand:\n%s", body)
 	}
 

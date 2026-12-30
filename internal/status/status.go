@@ -206,7 +206,7 @@ type Rounds struct {
 	// Listed is whether this copy has learned since it started which accounts there are.
 	Listed   bool
 	Accounts []Account
-	// Told is how many changes this copy has told people of because a round found them.
+	// Told is how many notifications this copy has sent because of what a round found.
 	Told int
 }
 

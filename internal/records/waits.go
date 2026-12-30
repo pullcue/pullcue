@@ -26,8 +26,8 @@ type Wait struct {
 	Until time.Time
 	// RetryAt is when to try again, after a try that failed.
 	RetryAt time.Time
-	// GitHubDelivery is GitHub's ID of the webhook that led to the wait, for the
-	// log. It is empty if it is not known.
+	// GitHubDelivery is GitHub's ID of the webhook that led to the wait. It is empty
+	// if a round led to it, and no webhook.
 	GitHubDelivery string
 }
 
