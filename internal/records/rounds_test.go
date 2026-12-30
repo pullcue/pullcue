@@ -167,7 +167,7 @@ func testRoundsAdding(f roundsFixture) {
 	f.is(newRounds())
 
 	// The times that an upgrade gives are both earlier, and a round can begin at once.
-	if added, err := f.db().AddRounds(testCtx, 70, 1, at(-5000), at(-20)); !added || err != nil {
+	if added, err := f.db().AddRounds(testCtx, 70, 2, at(-5000), at(-20)); !added || err != nil {
 		f.Errorf("AddRounds with earlier times = %v, %v; want it added", added, err)
 	}
 	rounds, _, err := f.db().Rounds(testCtx)
@@ -179,7 +179,7 @@ func testRoundsAdding(f roundsFixture) {
 		f.Fatalf("ClaimRound after an upgrade = %v, %v", claimed, err)
 	}
 	got.version = ""
-	want := Rounds{Installation: 70, App: 1, FirstSeen: at(-5000), FinishedStart: at(-20), FinishedAt: at(-20), BeganAt: at(0),
+	want := Rounds{Installation: 70, App: 2, FirstSeen: at(-5000), FinishedStart: at(-20), FinishedAt: at(-20), BeganAt: at(0),
 		Holder: "a", ClaimedAt: at(0)}
 	if !reflect.DeepEqual(got, want) {
 		f.Errorf("claimed\n%+v\nwant\n%+v", got, want)
@@ -276,6 +276,11 @@ func testRoundTakingOver(f roundsFixture) {
 	f.refused(third)
 	f.refused(Rounds{Installation: 7})
 	f.refused(Rounds{Installation: 8, Holder: "c"})
+
+	// Nor is it for a later round of the same copy.
+	fourth := f.claim("c", at(31), true)
+	f.refused(third)
+	f.end(fourth, true, at(32))
 }
 
 func testRoundEnding(f roundsFixture) {

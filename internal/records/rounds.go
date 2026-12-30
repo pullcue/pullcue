@@ -153,7 +153,8 @@ func (r *Rounds) KeepFailures(keep func(repo RepositoryID, number int) bool) {
 
 // within reports whether less than d lies between two times, whichever is the earlier.
 // So a time that a wrong clock put far in the future does not hold up the rounds until
-// it comes.
+// it comes. Copies whose clocks are 3 minutes or more apart take over each other's
+// rounds.
 func within(d time.Duration, a, b time.Time) bool { return a.Sub(b).Abs() < d }
 
 // claimable reports whether a copy may begin a round.
@@ -249,9 +250,9 @@ func (db *DB) RenewRound(ctx context.Context, r Rounds, now time.Time) error {
 }
 
 // EndRound ends a round and gives the claim up. It writes Failing and ComparedAt as
-// they are in r. finished says whether the round did all it had to, the pull requests
-// that are left out aside. If it did not, the last finished round stays the one that it
-// was.
+// they are in r. finished says whether the round did all it had to, but for pull
+// requests that are left out. If it did not, the record of the last finished round
+// does not change.
 func (db *DB) EndRound(ctx context.Context, r Rounds, finished bool, now time.Time) error {
 	return db.changeRounds(ctx, r, func(stored *Rounds) {
 		stored.Failing, stored.ComparedAt = r.Failing, r.ComparedAt.UTC()
@@ -262,7 +263,9 @@ func (db *DB) EndRound(ctx context.Context, r Rounds, finished bool, now time.Ti
 	})
 }
 
-// changeRounds changes the record of a round that r claimed. A write that loses
+// changeRounds changes the record of a round that r claimed. The claim is known by its
+// holder and by when the round began, so that a copy cannot end a later round of its
+// own with an earlier one. A write that loses
 // against another is made again on the record as it is then, because the claim is
 // renewed while the round goes on. Only a record that exists and has the claim is
 // written.
@@ -272,7 +275,7 @@ func (db *DB) changeRounds(ctx context.Context, r Rounds, change func(*Rounds)) 
 		if err != nil {
 			return err
 		}
-		if !found || stored.Holder == "" || stored.Holder != r.Holder {
+		if !found || stored.Holder == "" || stored.Holder != r.Holder || !stored.BeganAt.Equal(r.BeganAt) {
 			return ErrConflict
 		}
 		change(&stored)
