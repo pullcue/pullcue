@@ -310,9 +310,9 @@ func (r *round) compare(ctx context.Context, s *subject, attrs []any) error {
 	asked := true
 	err = r.ask(func() (err error) {
 		if checksOnly {
-			asked, err = r.passes.LookAtChecks(ctx, s.ref, s.Owner, s.Name, s.HeadSHA, s.happened)
+			asked, err = r.passes.RoundChecksPass(ctx, s.ref, s.Owner, s.Name, s.HeadSHA, s.happened)
 		} else {
-			s.mergeSHA, err = r.passes.LookAt(ctx, s.ref, s.Owner, s.Name, s.happened)
+			s.mergeSHA, err = r.passes.RoundPass(ctx, s.ref, s.Owner, s.Name, s.happened)
 		}
 		return err
 	})

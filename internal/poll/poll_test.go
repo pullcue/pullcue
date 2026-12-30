@@ -120,15 +120,15 @@ type noted struct {
 	f *fixture
 }
 
-func (n noted) LookAt(ctx context.Context, ref records.PRRef, owner, name string, happened time.Time) (string, error) {
+func (n noted) RoundPass(ctx context.Context, ref records.PRRef, owner, name string, happened time.Time) (string, error) {
 	n.f.mu.Lock()
 	n.f.made = append(n.f.made, fmt.Sprintf("%s#%d %s", name, ref.Number, happened.Format("02 15:04")))
 	n.f.mu.Unlock()
-	return n.Runner.LookAt(ctx, ref, owner, name, happened)
+	return n.Runner.RoundPass(ctx, ref, owner, name, happened)
 }
 
-func (n noted) LookAtChecks(ctx context.Context, ref records.PRRef, owner, name, head string, happened time.Time) (bool, error) {
-	asked, err := n.Runner.LookAtChecks(ctx, ref, owner, name, head, happened)
+func (n noted) RoundChecksPass(ctx context.Context, ref records.PRRef, owner, name, head string, happened time.Time) (bool, error) {
+	asked, err := n.Runner.RoundChecksPass(ctx, ref, owner, name, head, happened)
 	n.f.mu.Lock()
 	defer n.f.mu.Unlock()
 	n.f.made = append(n.f.made, fmt.Sprintf("%s#%d %s checks, asked %v", name, ref.Number, happened.Format("02 15:04"), asked))
@@ -845,7 +845,7 @@ func TestAPullRequestGivenUp(t *testing.T) {
 // brokenPasses panics at a pull request.
 type brokenPasses struct{ Passes }
 
-func (brokenPasses) LookAt(context.Context, records.PRRef, string, string, time.Time) (string, error) {
+func (brokenPasses) RoundPass(context.Context, records.PRRef, string, string, time.Time) (string, error) {
 	panic("no such thing")
 }
 

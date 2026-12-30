@@ -11,7 +11,7 @@ import (
 	"github.com/pullcue/pullcue/internal/router"
 )
 
-// LookAt makes the pass that a round makes for a pull request. It is the pass of a webhook
+// RoundPass makes the pass that a round makes for a pull request. It is the pass of a webhook
 // that names the pull request, but for two things: it takes a team that a review names to
 // have been requested, and it does not wait for GitHub to name a review's teams.
 //
@@ -22,7 +22,7 @@ import (
 // that it has merged, whether or not this pass found that out, and empty otherwise.
 // An error means that something failed which trying again could fix, and wraps
 // GitHub's if it is GitHub that failed.
-func (r *Runner) LookAt(ctx context.Context, ref records.PRRef, owner, name string, happened time.Time) (mergeSHA string, err error) {
+func (r *Runner) RoundPass(ctx context.Context, ref records.PRRef, owner, name string, happened time.Time) (mergeSHA string, err error) {
 	if err := r.changed(ctx, subject{ref: ref, owner: owner, name: name, happened: happened, fromRound: true}); err != nil {
 		return "", err
 	}
@@ -31,12 +31,12 @@ func (r *Runner) LookAt(ctx context.Context, ref records.PRRef, owner, name stri
 	return pr.MergeSHA, err
 }
 
-// LookAtChecks makes the pass that a round makes for a pull request of whose head commit
-// GitHub gives another number of failed checks than the record has. It is LookAt's, but
+// RoundChecksPass makes the pass that a round makes for a pull request of whose head commit
+// GitHub gives another number of failed checks than the record has. It is RoundPass's, but
 // ends before it asks GitHub anything if the author is not told of failed checks there,
 // or if the record has another head by then. asked says whether GitHub was asked. The
 // error is githubapp.ErrChecksUnknown if GitHub gave the pull request without its checks.
-func (r *Runner) LookAtChecks(ctx context.Context, ref records.PRRef, owner, name, head string, happened time.Time) (asked bool, err error) {
+func (r *Runner) RoundChecksPass(ctx context.Context, ref records.PRRef, owner, name, head string, happened time.Time) (asked bool, err error) {
 	failed := router.FinishedCheck{SHA: head, Finished: true, Failed: true}
 	err = r.changed(ctx, subject{ref: ref, owner: owner, name: name, happened: happened, fromRound: true, check: &failed, asked: &asked})
 	return asked, err

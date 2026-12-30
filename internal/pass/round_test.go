@@ -19,15 +19,15 @@ import (
 	"github.com/pullcue/pullcue/internal/settings"
 )
 
-// lookAt makes a round's pass over the pull request as GitHub now has it, dated long
+// roundPass makes a round's pass over the pull request as GitHub now has it, dated long
 // ago, and leaves what is queued.
-func (e *env) lookAt(t *testing.T, pr githubapp.PullRequest) (mergeSHA string) {
+func (e *env) roundPass(t *testing.T, pr githubapp.PullRequest) (mergeSHA string) {
 	t.Helper()
 	e.t = t
 	e.gh.set(pr)
-	mergeSHA, err := e.r.LookAt(ctx, ref, "acme", "api", missed)
+	mergeSHA, err := e.r.RoundPass(ctx, ref, "acme", "api", missed)
 	if err != nil {
-		t.Fatalf("LookAt: %v", err)
+		t.Fatalf("RoundPass: %v", err)
 	}
 	return mergeSHA
 }
@@ -72,12 +72,12 @@ func TestARoundTellsOfAFailedCheckOnce(t *testing.T) {
 			if tc.setup != nil {
 				tc.setup(t, e)
 			}
-			e.lookAt(t, tc.pr)
+			e.roundPass(t, tc.pr)
 			e.settle()
 			e.wantDMs(t, "after the round", tc.want...)
 
 			// A later round can make the pass again, and the webhook can still come.
-			e.lookAt(t, tc.pr)
+			e.roundPass(t, tc.pr)
 			e.settle()
 			e.event(failedOn(tc.pr.HeadSHA))
 			e.event(aboutPR)
@@ -94,7 +94,7 @@ func TestARoundTellsOfAFailedCheckOnce(t *testing.T) {
 func TestACheckFailsWhileTheRoundsEntryWaits(t *testing.T) {
 	e := newEnv(t)
 	e.deliver(t, open())
-	e.lookAt(t, withChecks(requiredFailed))
+	e.roundPass(t, withChecks(requiredFailed))
 	for range 2 {
 		e.now = e.now.Add(time.Second)
 		if err := e.handle(failedOn("aaa")); err != nil {
@@ -118,7 +118,7 @@ func TestARoundAfterAShortOutage(t *testing.T) {
 	e.deliver(t, open())
 	e.gh.set(withChecks(requiredFailed))
 	happened := e.now.Add(-2 * time.Minute)
-	if _, err := e.r.LookAt(ctx, ref, "acme", "api", happened); err != nil {
+	if _, err := e.r.RoundPass(ctx, ref, "acme", "api", happened); err != nil {
 		t.Fatal(err)
 	}
 	if got := e.queued(); len(got) != 1 || !got[0].Happened.Equal(happened) {
@@ -130,7 +130,7 @@ func TestARoundAfterAShortOutage(t *testing.T) {
 
 // The pass that saves the record second starts again, and finds the failure there.
 func TestARoundAndACheckAtTheSameTime(t *testing.T) {
-	round := func(e *env) error { _, err := e.r.LookAt(ctx, ref, "acme", "api", missed); return err }
+	round := func(e *env) error { _, err := e.r.RoundPass(ctx, ref, "acme", "api", missed); return err }
 	webhook := func(e *env) error { return e.handle(failedOn("aaa")) }
 	for _, tc := range []struct {
 		name          string
@@ -193,7 +193,7 @@ func TestARoundTellsOfACheckOnRecordThatNobodyWasToldOf(t *testing.T) {
 			before := len(e.dms())
 			e.now = missed.Add(2 * time.Hour)
 			for range 2 {
-				if _, err := e.r.LookAt(ctx, ref, "acme", "api", e.now.Add(-40*time.Minute)); err != nil {
+				if _, err := e.r.RoundPass(ctx, ref, "acme", "api", e.now.Add(-40*time.Minute)); err != nil {
 					t.Fatal(err)
 				}
 				e.settle()
@@ -208,7 +208,7 @@ func TestARoundTellsOfACheckOnRecordThatNobodyWasToldOf(t *testing.T) {
 // A round's pass and another over the same pull request, of which the one named runs
 // whole while the other reads GitHub.
 func TestARoundBesideAnotherPass(t *testing.T) {
-	round := func(e *env) error { _, err := e.r.LookAt(ctx, ref, "acme", "api", missed); return err }
+	round := func(e *env) error { _, err := e.r.RoundPass(ctx, ref, "acme", "api", missed); return err }
 	for _, tc := range []struct {
 		name string
 		rule records.Rule
@@ -298,7 +298,7 @@ func TestARoundAtAPullRequestNeverSeen(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t)
 			e.addRule(t, everyMode(rule(chan1, true), records.ModeThread))
-			if got := e.lookAt(t, tc.pr); got != tc.mergeSHA {
+			if got := e.roundPass(t, tc.pr); got != tc.mergeSHA {
 				t.Errorf("merge commit %q, want %q", got, tc.mergeSHA)
 			}
 			e.settle()
@@ -330,13 +330,13 @@ func TestToldByRound(t *testing.T) {
 	}
 	e.deliver(t, teamed(open()))
 	want("a webhook that has a post sent", 0)
-	e.lookAt(t, teamed(open()))
+	e.roundPass(t, teamed(open()))
 	want("a round that finds nothing", 0)
-	e.lookAt(t, teamed(withChecks(requiredFailed)))
+	e.roundPass(t, teamed(withChecks(requiredFailed)))
 	want("a round that finds a failed check", 1)
-	e.lookAt(t, teamed(withChecks(requiredFailed)))
+	e.roundPass(t, teamed(withChecks(requiredFailed)))
 	want("the next round", 1)
-	e.lookAt(t, draft(teamed(open())))
+	e.roundPass(t, draft(teamed(open())))
 	want("a round that only draws the post again", 1)
 	if len(e.edits()) != 1 {
 		t.Errorf("edits = %q, want the post drawn again", e.edits())
@@ -347,11 +347,11 @@ func TestToldByRound(t *testing.T) {
 // request had merged before the round.
 func TestTheMergeCommitThatARoundGives(t *testing.T) {
 	e := newEnv(t)
-	if got := e.lookAt(t, open()); got != "" {
+	if got := e.roundPass(t, open()); got != "" {
 		t.Errorf("merge commit %q of an open pull request, want none", got)
 	}
 	for range 2 {
-		if got := e.lookAt(t, mergedPR()); got != mergeSHA {
+		if got := e.roundPass(t, mergedPR()); got != mergeSHA {
 			t.Errorf("merge commit %q, want %q", got, mergeSHA)
 		}
 	}
@@ -387,7 +387,7 @@ func TestARoundTakesTeamsFromReviews(t *testing.T) {
 			e.deliver(t, tc.pr)
 			e.wantPosts(t, "a webhook's pass", 0)
 
-			e.lookAt(t, tc.pr)
+			e.roundPass(t, tc.pr)
 			e.settle()
 			e.wantPosts(t, "a round's pass", 1)
 			if pr, _ := e.record(t); !slices.Equal(pr.Teams, []records.TeamID{records.TeamID(testers.ID)}) {
@@ -405,7 +405,7 @@ func TestARoundDoesNotWaitForAReviewsTeams(t *testing.T) {
 	e.addRule(t, rule(chan1, true))
 	e.deliver(t, teamed(waiting()))
 	reads := e.gh.counts()
-	e.lookAt(t, teamed(waiting(approval("alice", "R1"))))
+	e.roundPass(t, teamed(waiting(approval("alice", "R1"))))
 	if after := e.gh.counts(); len(e.waits) != 0 || after-reads != 1 {
 		t.Errorf("waits = %v and %d reads, want one read and no wait", e.waits, after-reads)
 	}
@@ -417,7 +417,7 @@ func TestARoundWaitsForLabels(t *testing.T) {
 	e := newEnv(t)
 	log := e.logged()
 	e.addRule(t, skipping(rule(chan1, true), "wip"))
-	e.lookAt(t, created(teamed(open()), clock))
+	e.roundPass(t, created(teamed(open()), clock))
 	wantLines(t, "the round", log, `"a post waits for the labels that a workflow may add" installation=7 repository=acme/api repository_id=100 pr=5 until=2026-12-17T15:01:00.000Z`)
 	e.waitsOver(t, time.Minute)
 	e.wantPosts(t, "after the wait", 1)
@@ -431,16 +431,16 @@ func TestARoundThatFindsNothing(t *testing.T) {
 	e := newEnv(t)
 	log := e.logged()
 	for _, r := range []records.PRRef{{}, {Installation: 7, Repository: 100}, {Installation: 7, Repository: 100, Number: 6}} {
-		if got, err := e.r.LookAt(ctx, r, "acme", "api", missed); got != "" || err != nil {
-			t.Errorf("LookAt(%+v) = %q, %v; want nothing", r, got, err)
+		if got, err := e.r.RoundPass(ctx, r, "acme", "api", missed); got != "" || err != nil {
+			t.Errorf("RoundPass(%+v) = %q, %v; want nothing", r, got, err)
 		}
 	}
 	wantLines(t, "no such pull request", log, `"pull request not found, so nothing to do" installation=7 repository=acme/api repository_id=100 pr=6`)
 
 	down := errors.New("GitHub is down")
 	e.gh.err = down
-	if _, err := e.r.LookAt(ctx, ref, "acme", "api", missed); !errors.Is(err, down) {
-		t.Errorf("LookAt: %v, want %v", err, down)
+	if _, err := e.r.RoundPass(ctx, ref, "acme", "api", missed); !errors.Is(err, down) {
+		t.Errorf("RoundPass: %v, want %v", err, down)
 	}
 }
 
@@ -477,9 +477,9 @@ func TestAPassAboutTheNumberOfFailedChecks(t *testing.T) {
 			e.gh.set(withChecks(requiredFailed))
 			reads := e.gh.counts()
 			for range 2 {
-				asked, err := e.r.LookAtChecks(ctx, ref, "acme", "api", "aaa", e.now)
+				asked, err := e.r.RoundChecksPass(ctx, ref, "acme", "api", "aaa", e.now)
 				if err != nil || asked != tc.asked {
-					t.Errorf("LookAtChecks: asked %v, %v; want %v", asked, err, tc.asked)
+					t.Errorf("RoundChecksPass: asked %v, %v; want %v", asked, err, tc.asked)
 				}
 				e.settle()
 			}
@@ -594,8 +594,8 @@ func TestAPassAboutChecksThatCannotBeRead(t *testing.T) {
 	if err := e.handle(failedOn("aaa")); !errors.Is(err, errNoChecks) || !errors.Is(err, githubapp.ErrChecksUnknown) {
 		t.Errorf("a check's webhook: %v, want %v", err, errNoChecks)
 	}
-	if asked, err := e.r.LookAtChecks(ctx, ref, "acme", "api", "aaa", e.now); !asked || !errors.Is(err, errNoChecks) || !errors.Is(err, githubapp.ErrChecksUnknown) {
-		t.Errorf("LookAtChecks: asked %v, %v, want %v", asked, err, errNoChecks)
+	if asked, err := e.r.RoundChecksPass(ctx, ref, "acme", "api", "aaa", e.now); !asked || !errors.Is(err, errNoChecks) || !errors.Is(err, githubapp.ErrChecksUnknown) {
+		t.Errorf("RoundChecksPass: asked %v, %v, want %v", asked, err, errNoChecks)
 	}
 	if pr, _ := e.record(t); !reflect.DeepEqual(pr, before) || len(e.queued()) != 0 {
 		t.Errorf("the record is %+v with %d entries queued, want it as it was and none", pr, len(e.queued()))
@@ -621,7 +621,7 @@ func TestAPassAboutTheNumberOfFailedChecksIsARounds(t *testing.T) {
 			tc.pr.Checks = []githubapp.Check{requiredFailed}
 			e.gh.set(tc.pr)
 			reads := e.gh.counts()
-			if _, err := e.r.LookAtChecks(ctx, ref, "acme", "api", "aaa", e.now); err != nil {
+			if _, err := e.r.RoundChecksPass(ctx, ref, "acme", "api", "aaa", e.now); err != nil {
 				t.Fatal(err)
 			}
 			e.settle()

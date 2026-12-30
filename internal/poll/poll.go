@@ -66,14 +66,14 @@ type GitHub interface {
 
 // Passes makes the pass over a pull request.
 type Passes interface {
-	// LookAt gives the commit as which the pull request has merged, or nothing if it has
+	// RoundPass gives the commit as which the pull request has merged, or nothing if it has
 	// not.
-	LookAt(ctx context.Context, ref records.PRRef, owner, name string, happened time.Time) (mergeSHA string, err error)
-	// LookAtChecks makes a pass because another number of checks has failed on head than
+	RoundPass(ctx context.Context, ref records.PRRef, owner, name string, happened time.Time) (mergeSHA string, err error)
+	// RoundChecksPass makes a pass because another number of checks has failed on head than
 	// the record says. asked is false if it ended without asking GitHub, because the
 	// author is not told of failed checks. The error is githubapp.ErrChecksUnknown if
 	// GitHub did not give the checks.
-	LookAtChecks(ctx context.Context, ref records.PRRef, owner, name, head string, happened time.Time) (asked bool, err error)
+	RoundChecksPass(ctx context.Context, ref records.PRRef, owner, name, head string, happened time.Time) (asked bool, err error)
 	// Handle handles a workflow run that has finished, as its webhook. A run that did not
 	// fail, or that no merge of a pull request on record led to, is nothing to it.
 	Handle(ctx context.Context, d githubapp.Delivery, happened time.Time) error

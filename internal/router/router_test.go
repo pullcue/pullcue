@@ -661,7 +661,7 @@ func TestNothingToDecideFrom(t *testing.T) {
 
 // A review names the teams it was made for. In a round's pass they count as teams
 // that were requested, beside those on record and those requested now.
-func TestTheTeamsOfReviewsInALook(t *testing.T) {
+func TestTheTeamsOfReviewsInARound(t *testing.T) {
 	const onRecord, approving, refusing, gone, named = 1, 2, 3, 4, 5
 	gh := requested(waiting(approval("alice", "R1"), approval("bob", "R2")), githubapp.Team{ID: onRecord})
 	gh.Reviews[0].Teams = []int64{approving, onRecord}
