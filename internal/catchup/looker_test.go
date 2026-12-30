@@ -5,6 +5,7 @@ package catchup
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -187,8 +188,12 @@ type fakeGitHub struct {
 	before func(op string, installation int64, n int) error
 	// takes is how long the read of a pull request takes.
 	takes time.Duration
+	// slow is how long the reads of some pull requests take instead.
+	slow map[int]time.Duration
 
 	calls []string
+	// lists is the time that each list went back to.
+	lists []time.Time
 	// reading counts the reads in hand, and most how many there were at once.
 	reading, most int
 }
@@ -246,19 +251,47 @@ func (f *fakeGitHub) PullRequestsUpdatedSince(ctx context.Context, installation 
 		return githubapp.UpdatedPullRequests{}, false, err
 	}
 	f.mu.Lock()
-	defer f.mu.Unlock()
+	f.lists = append(f.lists, since)
 	r := f.named(owner + "/" + name)
+	f.mu.Unlock()
 	if r == nil {
 		return githubapp.UpdatedPullRequests{}, false, nil
 	}
 	list := githubapp.UpdatedPullRequests{RepositoryID: r.id}
-	for n, at := range r.updated {
-		if !at.Before(since) {
-			list.PullRequests = append(list.PullRequests, githubapp.UpdatedPullRequest{Number: n, UpdatedAt: at, State: r.prs[n].State, ClosedAt: r.prs[n].ClosedAt})
+	for {
+		page := f.page(r, list.PullRequests)
+		for _, pr := range page {
+			if pr.UpdatedAt.Before(since) {
+				return list, true, nil
+			}
+			list.PullRequests = append(list.PullRequests, pr)
+		}
+		if len(page) < listPage {
+			return list, true, nil
+		}
+		if err := errors.Join(f.call("page", installation, 0), ctx.Err()); err != nil {
+			return githubapp.UpdatedPullRequests{}, false, err
 		}
 	}
-	slices.SortFunc(list.PullRequests, func(a, b githubapp.UpdatedPullRequest) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
-	return list, true, nil
+}
+
+// page gives the pull requests that come after those of the pages before it, as they
+// are at present, the one that was updated last at the front.
+func (f *fakeGitHub) page(r *fakeRepo, before []githubapp.UpdatedPullRequest) []githubapp.UpdatedPullRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	order := func(a, b githubapp.UpdatedPullRequest) int {
+		return cmp.Or(b.UpdatedAt.Compare(a.UpdatedAt), cmp.Compare(a.Number, b.Number))
+	}
+	var page []githubapp.UpdatedPullRequest
+	for n, at := range r.updated {
+		pr := githubapp.UpdatedPullRequest{Number: n, UpdatedAt: at, State: r.prs[n].State, ClosedAt: r.prs[n].ClosedAt}
+		if len(before) == 0 || order(pr, before[len(before)-1]) > 0 {
+			page = append(page, pr)
+		}
+	}
+	slices.SortFunc(page, order)
+	return page[:min(len(page), listPage)]
 }
 
 func (f *fakeGitHub) PullRequest(ctx context.Context, installation int64, owner, name string, number int, _ bool) (githubapp.PullRequest, bool, error) {
@@ -274,9 +307,9 @@ func (f *fakeGitHub) PullRequest(ctx context.Context, installation int64, owner,
 	if err := f.call("read", installation, number); err != nil {
 		return githubapp.PullRequest{}, false, err
 	}
-	if f.takes > 0 {
+	if takes := cmp.Or(f.slow[number], f.takes); takes > 0 {
 		select {
-		case <-time.After(f.takes):
+		case <-time.After(takes):
 		case <-ctx.Done():
 			return githubapp.PullRequest{}, false, ctx.Err()
 		}
@@ -628,6 +661,132 @@ func TestPullRequestsThatAlwaysFail(t *testing.T) {
 	})
 }
 
+// GitHub answers lists and refuses every read for 3 hours. No pull request is to blame
+// for that, so none is left out.
+func TestAnOutageOfReads(t *testing.T) {
+	inOutage(t, store.NewMemory(), func(o *outage) {
+		o.gh.repo(100).many(40, at(0), time.Second)
+		o.gh.before = func(op string, _ int64, _ int) error {
+			if op == "read" {
+				return errBad
+			}
+			return nil
+		}
+		o.until(at(30))
+		o.missed(7, 100, at(0))
+		k := o.copyOf()
+		o.everyMinute(k, at(30+3*60))
+		if l := o.waiting(100); len(l.LeftOut) != 0 || l.PRFails != 0 || l.Fails < 10 {
+			t.Errorf("the record is %+v, want the failures of the look and none of a pull request", l)
+		}
+		warned := o.logged.lines("WARN")
+		if last := warned[len(warned)-1]; strings.Contains(last, "pr=") {
+			t.Errorf("logged %q, want no pull request blamed", last)
+		}
+		o.gh.before = nil
+		o.gh.made()
+		o.until(at(30 + 4*60))
+		o.run(k)
+		o.wantLooked(100)
+		if got := len(o.gh.reads()); got != 40 {
+			t.Errorf("read %d after the outage, want all 40", got)
+		}
+		o.wantLines("ERROR")
+	})
+}
+
+// The last try of a pull request falls in an outage of all reads. It is not left out for
+// that, and is once the others are read again.
+func TestALastTryInAnOutageOfReads(t *testing.T) {
+	inOutage(t, store.NewMemory(), func(o *outage) {
+		o.gh.repo(100).many(9, at(0), time.Second)
+		o.gh.failOn(1)
+		o.until(at(30))
+		o.missed(7, 100, at(0))
+		k := o.copyOf()
+		o.everyMinute(k, at(40))
+		o.gh.failOn(1, 2, 3, 4, 5, 6, 7, 8, 9)
+		o.everyMinute(k, at(100))
+		if l := o.waiting(100); l.PRFails != 4 || l.Fails < 5 || len(l.LeftOut) != 0 {
+			t.Errorf("the record is %+v, want the 4 failures from before the outage", l)
+		}
+		o.gh.failOn(1)
+		o.everyMinute(k, at(120))
+		o.wantLooked(100)
+		if got := o.logged.lines("ERROR"); len(got) != 1 || !strings.Contains(got[0], "is left out") {
+			t.Errorf("ERROR lines %q, want the one for the pull request", got)
+		}
+	})
+}
+
+// Others that were read in an earlier hundred of the same look count, so the failure of
+// a pull request that is alone in its hundred counts against it.
+func TestAFailureAloneInItsHundred(t *testing.T) {
+	inOutage(t, store.NewMemory(), func(o *outage) {
+		o.gh.repo(100).many(101, at(0), time.Second)
+		o.gh.failOn(101)
+		o.until(at(30))
+		o.missed(7, 100, at(0))
+		o.run(o.copyOf())
+		if l := o.waiting(100); l.FailedPR != 101 || l.PRFails != 1 {
+			t.Errorf("the record is %+v, want the pull request's failure", l)
+		}
+	})
+}
+
+// A pull request that is updated while GitHub's list is read moves to the front, and is
+// on none of the pages. A second list has it.
+func TestAPullRequestThatMovesInTheList(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		n    int
+		from time.Time
+		// moves is updated before the second page is read, if there is one.
+		moves int
+		// lists is how many lists are made, and reads how many reads. read is how many
+		// pull requests the log says were read.
+		lists, reads, read int
+	}{
+		{"one page", 99, at(0), 0, 1, 99, 99},
+		{"one page that is full", 100, at(0), 0, 2, 100, 100},
+		{"the only one of the second page", 101, at(0), 1, 2, 101, 101},
+		{"one of three pages", 250, at(0), 20, 2, 250, 250},
+		{"all updated in the last minutes", 250, at(25), 0, 2, 500, 250},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			inOutage(t, store.NewMemory(), func(o *outage) {
+				r := o.gh.repo(100)
+				r.many(tt.n, tt.from, time.Second)
+				moved := false
+				o.gh.before = func(op string, _ int64, _ int) error {
+					if op == "page" && tt.moves != 0 && !moved {
+						moved = true
+						o.gh.mu.Lock()
+						defer o.gh.mu.Unlock()
+						r.updated[tt.moves] = at(30)
+					}
+					return nil
+				}
+				o.until(at(30))
+				o.missed(7, 100, at(0))
+				o.run(o.copyOf())
+				o.wantLooked(100)
+				want := []time.Time{at(-60), at(25)}[:tt.lists]
+				if got := o.gh.lists; !slices.EqualFunc(got, want, time.Time.Equal) {
+					t.Errorf("listed back to %v, want %v", got, want)
+				}
+				reads := o.gh.reads()
+				if len(reads) != tt.reads || tt.moves != 0 && !slices.Contains(reads, tt.moves) {
+					t.Errorf("read %v, want %d, with #%d", reads, tt.reads, tt.moves)
+				}
+				if got := o.logged.lines("INFO"); len(got) != 1 || !strings.HasSuffix(got[0], fmt.Sprintf(" pull_requests=%d", tt.read)) {
+					t.Errorf("INFO lines %q, want %d pull requests", got, tt.read)
+				}
+			})
+		})
+	}
+}
+
 // A look that always fails, but not at a pull request, is given up at the hundredth
 // failure in a row.
 func TestALookThatAlwaysFails(t *testing.T) {
@@ -957,6 +1116,75 @@ func TestARateLimitStopsTheInstallation(t *testing.T) {
 	})
 }
 
+// A pull request fails beside one that meets a rate limit. The failure counts, and the
+// log says until when the installation waits, and why.
+func TestAFailureBesideARateLimit(t *testing.T) {
+	inOutage(t, store.NewMemory(), func(o *outage) {
+		o.gh.repo(100).many(3, at(0), time.Second)
+		o.gh.before = func(op string, _ int64, n int) error {
+			switch {
+			case op == "read" && n == 2:
+				return errBad
+			case op == "read" && n == 3:
+				return refusedLimit(at(80))
+			}
+			return nil
+		}
+		o.until(at(30))
+		o.missed(7, 100, at(0))
+		o.run(o.copyOf())
+		if l := o.waiting(100); l.FailedPR != 2 || l.PRFails != 1 || !l.RetryAt.Equal(at(31)) {
+			t.Errorf("the record is %+v, want the failure, and a minute for the copies that GitHub does not refuse", l)
+		}
+		const at100 = ` installation=7 repository=acme/r100 repository_id=100 since=2026-12-17T09:00:00.000Z pull_requests=1 `
+		o.wantLines("WARN",
+			`msg="the looks at an account's repositories wait, because GitHub's rate limit is reached"`+at100+`until=2026-12-17T11:20:00.000Z err="reading: GitHub GET /x: 403 Forbidden: API rate limit exceeded"`,
+			`msg="the look at a repository that missed webhooks failed; trying again later"`+at100+`pr=2 next_in=50m0s err="GitHub GraphQL: something went wrong"`)
+	})
+}
+
+// A suspended installation is tried every 15 minutes, and logged when that begins.
+func TestASuspensionIsLoggedOnce(t *testing.T) {
+	inOutage(t, store.NewMemory(), func(o *outage) {
+		o.gh.repo(100).many(9, at(0), time.Second)
+		tries, on := 0, "read"
+		o.gh.before = func(op string, _ int64, _ int) error {
+			if op == "repository" {
+				tries++
+			}
+			if op == on {
+				return &githubapp.Error{Method: "POST", Path: "/x", Status: 403, Message: "This installation has been suspended"}
+			}
+			return nil
+		}
+		o.until(at(30))
+		o.missed(7, 100, at(0))
+		k := o.copyOf()
+		// It is met by four reads at once, and then by the first call of each look.
+		o.run(k)
+		on = "repository"
+		o.everyMinute(k, at(30+24*60))
+		if tries != 4*24 {
+			t.Errorf("tried %d times in a day, want every 15 minutes", tries)
+		}
+		const line = `msg="the looks at an account's repositories wait, because the GitHub App is suspended there; trying again every 15 minutes" installation=7 repository=acme/r100 repository_id=100 since=2026-12-17T09:00:00.000Z pull_requests=0 err="GitHub POST /x: 403 Forbidden: This installation has been suspended"`
+		o.wantLines("WARN", line)
+
+		// The installation comes back, and is suspended again later on.
+		on = ""
+		o.until(at(50 + 24*60))
+		o.run(k)
+		o.wantLooked(100)
+		o.logged.Reset()
+		o.missed(7, 100, at(40+24*60))
+		on = "repository"
+		o.run(k)
+		if got := o.logged.lines("WARN"); len(got) != 1 {
+			t.Errorf("WARN lines %q, want one for the new suspension", got)
+		}
+	})
+}
+
 // A stretch of calls with no refusal makes the next refusal the first again. One that a
 // few calls come before does not.
 func TestWhenARefusalIsTheFirstAgain(t *testing.T) {
@@ -1055,7 +1283,7 @@ func TestTheMarkOfASlowList(t *testing.T) {
 // A stop during what would be the last try of a pull request does not leave it out.
 func TestAStopIsNotAPullRequestsFailure(t *testing.T) {
 	inOutage(t, store.NewMemory(), func(o *outage) {
-		o.gh.repo(100).many(1, at(0), 0)
+		o.gh.repo(100).many(2, at(0), time.Second)
 		o.gh.failOn(1)
 		o.until(at(30))
 		o.missed(7, 100, at(0))
@@ -1068,8 +1296,14 @@ func TestAStopIsNotAPullRequestsFailure(t *testing.T) {
 		o.until(at(50))
 		running, stop := context.WithCancel(ctx)
 		o.gh.before = func(op string, _ int64, n int) error {
-			if op == "read" {
+			if op != "read" {
+				return nil
+			}
+			if n == 1 {
+				// The other one is done by then.
+				time.Sleep(time.Second)
 				stop()
+				return errBad
 			}
 			return nil
 		}
@@ -1206,9 +1440,9 @@ func TestReadsAtOnceAndTheirLimit(t *testing.T) {
 		o.wantLooked(100)
 
 		// One that takes longer than a webhook may is cut off, and has failed.
-		o.gh.takes = time.Hour
+		o.gh.slow = map[int]time.Duration{1: time.Hour}
 		o.until(at(40))
-		o.gh.repo(101).many(1, at(35), 0)
+		o.gh.repo(101).many(2, at(35), time.Second)
 		o.missed(7, 101, at(35))
 		o.run(k)
 		if took := o.now().Sub(at(40)); took != 2*time.Minute {
@@ -1359,10 +1593,10 @@ func TestAStopAtEachPoint(t *testing.T) {
 			break
 		}
 	}
-	// The claim, two marks and the ending are written. The repository, who owns it and
-	// the list are read, and each pull request.
-	if stops != 4+3+prs {
-		t.Errorf("there were %d points to stop at, want %d", stops, 4+3+prs)
+	// The claim, two marks and the ending are written. The repository, who owns it, the
+	// two pages of the list and the second list are read, and each pull request.
+	if stops != 4+5+prs {
+		t.Errorf("there were %d points to stop at, want %d", stops, 4+5+prs)
 	}
 }
 

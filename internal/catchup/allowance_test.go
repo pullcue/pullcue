@@ -121,10 +121,17 @@ func TestSuspension(t *testing.T) {
 	a := newAllowances()
 	gitHubs := &githubapp.Error{Status: 403, Message: "This installation has been suspended"}
 	for _, now := range []time.Time{at(0), at(15)} {
-		if err := a.note(7, gitHubs, now); err == nil || err.Error() != gitHubs.Error() {
-			t.Errorf("noted as %v, want GitHub's answer", err)
+		// Two calls that were made at the same time are answered alike.
+		for range 2 {
+			err := a.note(7, gitHubs, now)
+			if err == nil || err.Error() != gitHubs.Error() {
+				t.Errorf("noted as %v, want GitHub's answer", err)
+			}
+			if w, ok := errors.AsType[*waitError](err); !ok || w.again != now.After(at(0)) {
+				t.Errorf("noted at %v as %+v, want it to say whether it was suspended before", now, err)
+			}
+			checkWaits(t, a, 7, now, suspended, now.Add(15*time.Minute))
 		}
-		checkWaits(t, a, 7, now, suspended, now.Add(15*time.Minute))
 	}
 	other := errors.New("other")
 	if err := a.note(8, other, at(0)); !errors.Is(err, other) {

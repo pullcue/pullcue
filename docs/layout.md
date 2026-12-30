@@ -60,7 +60,7 @@ dev/diagrams/    draws docs/diagrams, the diagrams of how the data flows, from o
 
 `githubapp` and `slackapp` are named that way so that they do not clash with the package names of client libraries.
 
-`catchup` holds two objects, `catchup.Runner` and `catchup.Looker`. It is a package of its own, because it has nothing to do with notifications.
+`catchup` holds two objects, `catchup.Runner` and `catchup.Looker`. It is a package of its own, because it starts from the webhooks that PullCue missed. What is to be told about a pull request it leaves to `pass`.
 
 ## Which package uses which
 

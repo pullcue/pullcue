@@ -90,8 +90,8 @@ func NewLooker(d LookerDeps) *Looker {
 }
 
 // ObserveLimit takes in how many calls GitHub says an installation has left. It is to
-// be told after every answer, those to webhooks' calls included. It is safe for
-// concurrent use.
+// be called after each answer from GitHub, whether a look or a webhook led to the
+// call. It is safe for concurrent use.
 func (k *Looker) ObserveLimit(l githubapp.Limit) { k.allowances.observe(l) }
 
 // Run looks at each repository that is still to be looked at, one after another, but
@@ -230,23 +230,28 @@ const (
 type ending struct {
 	how how
 	// repository is the repository's name as owner/name, or empty if it was not found
-	// out. since is how far back the look went, and read how many pull requests it
-	// read.
+	// out. since is how far back the look went, and read has the numbers of the pull
+	// requests that it read.
 	repository string
 	since      time.Time
-	read       int
+	read       map[int]bool
 
-	// why says why there is nothing to look at, and wait why the look waits.
-	why  string
+	// why says why there is nothing to look at.
+	why string
+	// wait is why and until when the installation's looks wait, or nil if the look met
+	// nothing of the kind. A look that failed can have met it as well.
 	wait *waitError
-	// err is what failed, and pr the number of the pull request whose work it was, or
-	// zero if it was none's.
+	// err is what failed, and pr the number of the pull request that the failure counts
+	// against, or zero if it counts against none.
 	err error
 	pr  int
 }
 
 // after returns the ending of a look that an error stopped, or that a stop cut short.
 func (e ending) after(ctx context.Context, err error) ending {
+	if e.wait == nil {
+		e.wait = waitOf([]error{err})
+	}
 	if ctx.Err() != nil {
 		e.how = endedCut
 		return e
@@ -256,7 +261,6 @@ func (e ending) after(ctx context.Context, err error) ending {
 		e.how, e.why = endedNothing, "the GitHub App is not installed there any more"
 	case waits:
 		e.how = endedWaits
-		e.wait, _ = errors.AsType[*waitError](err)
 	default:
 		e.how, e.err = endedFailed, err
 	}
@@ -295,7 +299,7 @@ func (k *Looker) ask(installation records.InstallationID, call func() error) err
 // The pull requests are read from the one that was updated first on, so that the mark
 // can say how far the look has got.
 func (k *Looker) look(ctx context.Context, l records.Look) (records.Look, ending) {
-	e := ending{since: l.Mark}
+	e := ending{since: l.Mark, read: map[int]bool{}}
 	t := target{installation: l.Installation, repository: l.Repository, happened: l.FirstMissed}
 	repo, why, err := k.repository(ctx, t)
 	e.repository = repo.FullName
@@ -308,18 +312,28 @@ func (k *Looker) look(ctx context.Context, l records.Look) (records.Look, ending
 	}
 	t.owner, t.name, _ = strings.Cut(repo.FullName, "/")
 
-	// The time from before the first page is asked for, because a pull request that is
-	// updated after that can be missing.
-	listed := k.now()
-	list, err := k.list(ctx, t, l.Mark)
-	if err != nil {
-		return l, e.after(ctx, err)
-	}
-	for batch := range slices.Chunk(toRead(list, l), batchSize) {
-		var goesOn bool
-		if l, e, goesOn = k.batch(ctx, t, l, e, batch, listed); !goesOn {
-			return l, e
+	since := l.Mark
+	// A second list finds what a long first one missed, and a third would find little
+	// more, because the second reaches back a few minutes only.
+	for range 2 {
+		// The time from before the first page is asked for, because a pull request that is
+		// updated after that can be missing.
+		listed := k.now()
+		list, err := k.list(ctx, t, since)
+		if err != nil {
+			return l, e.after(ctx, err)
 		}
+		for batch := range slices.Chunk(toRead(list, l), batchSize) {
+			var goesOn bool
+			if l, e, goesOn = k.batch(ctx, t, l, e, batch, listed); !goesOn {
+				return l, e
+			}
+		}
+		if !moved(list) {
+			break
+		}
+		// All that was updated before is done.
+		since = listed.Add(-listMargin)
 	}
 	k.allowances.passed(int64(l.Installation), k.now())
 	return l, e
@@ -373,12 +387,12 @@ func (k *Looker) list(ctx context.Context, t target, mark time.Time) (prs []gith
 // look has ended, and e then says how.
 func (k *Looker) batch(ctx context.Context, t target, l records.Look, e ending, prs []githubapp.UpdatedPullRequest, listed time.Time) (_ records.Look, _ ending, goesOn bool) {
 	errs := k.readAll(ctx, t, prs)
-	for _, err := range errs {
+	for i, err := range errs {
 		if err == nil {
-			e.read++
+			e.read[prs[i].Number] = true
 		}
 	}
-	if !slices.ContainsFunc(errs, func(err error) bool { return meaningOf(err) == waits }) {
+	if e.wait = waitOf(errs); e.wait == nil {
 		k.allowances.passed(int64(t.installation), k.now())
 	}
 	writing, cancel := keep(ctx)
@@ -386,7 +400,7 @@ func (k *Looker) batch(ctx context.Context, t target, l records.Look, e ending, 
 	// What a stop cuts short has not failed, so it is not counted.
 	if ctx.Err() == nil {
 		var err error
-		if l, err = k.leaveOut(writing, t, l, prs, errs); err != nil {
+		if l, err = k.leaveOut(writing, t, l, prs, errs, e.read); err != nil {
 			return l, e.after(ctx, err), false
 		}
 	}
@@ -399,7 +413,7 @@ func (k *Looker) batch(ctx context.Context, t target, l records.Look, e ending, 
 	}
 	if i := deciding(errs); i >= 0 {
 		e = e.after(ctx, errs[i])
-		if e.how == endedFailed {
+		if e.how == endedFailed && blames(prs[i].Number, e.read) {
 			e.pr = prs[i].Number
 		}
 		return l, e, false
@@ -413,22 +427,22 @@ func (k *Looker) batch(ctx context.Context, t target, l records.Look, e ending, 
 	return l, e, true
 }
 
-// leaveOut leaves out each pull request whose work has failed at its last try, and
-// clears its error so that the look goes on without it.
-func (k *Looker) leaveOut(ctx context.Context, t target, l records.Look, prs []githubapp.UpdatedPullRequest, errs []error) (records.Look, error) {
-	for {
-		i := deciding(errs)
-		if i < 0 || meaningOf(errs[i]) != failed || !lastTry(l, prs[i].Number) {
-			return l, nil
-		}
-		var err error
-		if l, err = k.db.LeaveOutPR(ctx, l, prs[i].Number); err != nil {
-			return l, err
-		}
-		k.log.Error("a pull request is left out after it failed at 5 looks at its repository, so what changed there may not have been told",
-			append(t.attrs(prs[i].Number), "err", errs[i])...)
-		errs[i] = nil
+// leaveOut leaves out the pull request that decides how the look goes on, if its work
+// has failed at its last try, and clears its error so that the look goes on without
+// it. The count then begins at the next one that fails, so no other is at its last try.
+func (k *Looker) leaveOut(ctx context.Context, t target, l records.Look, prs []githubapp.UpdatedPullRequest, errs []error, read map[int]bool) (records.Look, error) {
+	i := deciding(errs)
+	if i < 0 || meaningOf(errs[i]) != failed || !lastTry(l, prs[i].Number) || !blames(prs[i].Number, read) {
+		return l, nil
 	}
+	l, err := k.db.LeaveOutPR(ctx, l, prs[i].Number)
+	if err != nil {
+		return l, err
+	}
+	k.log.Error("a pull request is left out after it failed at 5 looks at its repository, so what changed there may not have been told",
+		append(t.attrs(prs[i].Number), "err", errs[i])...)
+	errs[i] = nil
+	return l, nil
 }
 
 // readAll does the work of each pull request, atOnce at a time and in order, and
@@ -485,6 +499,10 @@ func (k *Looker) read(ctx context.Context, t target, pr int) (err error) {
 func (k *Looker) finish(ctx context.Context, l records.Look, e ending) {
 	ctx, cancel := keep(ctx)
 	defer cancel()
+	// The installation's wait is logged whether or not the record can be written.
+	if e.wait != nil {
+		k.reportWait(l, e)
+	}
 	var wait time.Duration
 	var err error
 	ended := true
@@ -518,13 +536,16 @@ func (k *Looker) finish(ctx context.Context, l records.Look, e ending) {
 	case !ended:
 		e.how = endedAdded
 	}
+	if e.wait != nil {
+		wait = max(wait, e.wait.until.Sub(k.now()).Round(time.Second))
+	}
 	k.report(l, e, wait)
 }
 
-// report logs how a look ended, in one line. wait is how long a failed one waits.
+// report logs how a look ended, in one line. wait is how long a failed one waits. One
+// that waits for GitHub has the line of reportWait alone.
 func (k *Looker) report(l records.Look, e ending, wait time.Duration) {
-	repo := repoAttrs(l, e.repository)
-	got := append(slices.Clone(repo), "since", e.since, "pull_requests", e.read)
+	repo, got := repoAttrs(l, e.repository), e.attrs(l)
 	switch e.how {
 	case endedDone:
 		k.log.Info("looked at what changed in a repository that missed webhooks", got...)
@@ -536,8 +557,6 @@ func (k *Looker) report(l records.Look, e ending, wait time.Duration) {
 		k.log.Info("the look at a repository was cut short, because PullCue is shutting down; it goes on after the next start", got...)
 	case endedLost:
 		k.log.Info("the look at a repository ended, because its record was removed or another copy of PullCue has taken the look over", repo...)
-	case endedWaits:
-		k.reportWait(got, e.wait)
 	case endedFailed:
 		if e.pr != 0 {
 			got = append(got, "pr", e.pr)
@@ -551,17 +570,23 @@ func (k *Looker) report(l records.Look, e ending, wait time.Duration) {
 }
 
 // reportWait logs why the looks of an installation wait. The runs until then begin
-// none there, so the line is logged once for each wait.
-func (k *Looker) reportWait(attrs []any, w *waitError) {
-	attrs = append(attrs, "until", w.until)
-	switch w.why {
-	case reserved:
-		k.log.Info("the looks at an account's repositories wait, because less than a fifth of its hourly calls to GitHub is left, which is kept for webhooks", attrs...)
-	case refused:
-		k.log.Warn("the looks at an account's repositories wait, because GitHub's rate limit is reached", append(attrs, "err", w.err)...)
-	case suspended:
-		k.log.Warn("the looks at an account's repositories wait, because the GitHub App is suspended there", append(attrs, "err", w.err)...)
+// none there, so the line is logged once for each wait. A suspension can last for days,
+// and is logged when it is first met.
+func (k *Looker) reportWait(l records.Look, e ending) {
+	attrs, w := e.attrs(l), e.wait
+	switch {
+	case w.why == reserved:
+		k.log.Info("the looks at an account's repositories wait, because less than a fifth of its hourly calls to GitHub is left, which is kept for webhooks", append(attrs, "until", w.until)...)
+	case w.why == refused:
+		k.log.Warn("the looks at an account's repositories wait, because GitHub's rate limit is reached", append(attrs, "until", w.until, "err", w.err)...)
+	case !w.again:
+		k.log.Warn("the looks at an account's repositories wait, because the GitHub App is suspended there; trying again every 15 minutes", append(attrs, "err", w.err)...)
 	}
+}
+
+// attrs says in the log which repository a look was at, and how far it got.
+func (e ending) attrs(l records.Look) []any {
+	return append(repoAttrs(l, e.repository), "since", e.since, "pull_requests", len(e.read))
 }
 
 // repoAttrs names a repository in the log. name is its name as owner/name, and is left

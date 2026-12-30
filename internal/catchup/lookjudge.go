@@ -18,6 +18,8 @@ const (
 	// GitHub shows a new update time some seconds after the change, so one that the
 	// list lacks was updated after the mark.
 	listMargin = 5 * time.Minute
+	// listPage is how many pull requests GitHub gives in one answer.
+	listPage = 100
 	// failsForPR is at how many looks the work of a pull request fails before the
 	// look goes on without it.
 	failsForPR = 5
@@ -79,6 +81,24 @@ func markAfter(last githubapp.UpdatedPullRequest, listed time.Time) time.Time {
 	return last.UpdatedAt
 }
 
+// moved says whether a pull request can be missing from a list because it was updated
+// while the list was read. It then moves to the front, and is on no page if it was to
+// be on a later one than the first. One page is one answer, so a list that does not
+// fill it has them all.
+func moved(list []githubapp.UpdatedPullRequest) bool { return len(list) >= listPage }
+
+// blames says whether a failure counts against a pull request, which it does only if
+// the work of another one succeeded in the same look. If all fail, the cause is
+// elsewhere, and sound ones would be left out. read has those whose work succeeded.
+func blames(pr int, read map[int]bool) bool {
+	for other := range read {
+		if other != pr {
+			return true
+		}
+	}
+	return false
+}
+
 // lastTry says whether the look is to go on without a pull request, now that its work
 // has failed once more.
 func lastTry(l records.Look, pr int) bool { return l.FailedPR == pr && l.PRFails+1 >= failsForPR }
@@ -115,6 +135,18 @@ func meaningOf(err error) meaning {
 		return gone
 	}
 	return failed
+}
+
+// waitOf returns the error of the wait that ends last, or nil if none of the
+// errors means that the look waits.
+func waitOf(errs []error) *waitError {
+	var last *waitError
+	for _, err := range errs {
+		if w, ok := errors.AsType[*waitError](err); ok && (last == nil || w.until.After(last.until)) {
+			last = w
+		}
+	}
+	return last
 }
 
 // deciding gives the place of the error that decides how a look goes on after some

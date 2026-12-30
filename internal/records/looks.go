@@ -276,8 +276,8 @@ func (db *DB) LeaveOutPR(ctx context.Context, l Look, pr int) (Look, error) {
 }
 
 // FailLook ends a look that failed. The record waits, and no copy looks before
-// retryAt. pr is the number of the pull request whose work failed, or zero if
-// something else did.
+// retryAt. pr is the number of the pull request that the failure counts against, or
+// zero if it counts against none.
 func (db *DB) FailLook(ctx context.Context, l Look, pr int, retryAt time.Time) error {
 	_, err := db.changeLook(ctx, l, func(l *Look) bool {
 		l.Fails++

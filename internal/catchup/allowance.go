@@ -54,6 +54,8 @@ type waitError struct {
 	until time.Time
 	// err is GitHub's refusal, or nil if the reserve is the reason.
 	err error
+	// again means that the installation is still suspended after such a wait.
+	again bool
 }
 
 func (e *waitError) Error() string {
@@ -88,8 +90,11 @@ func (h hold) refuse(named, now time.Time, err error) hold {
 }
 
 // suspend returns the hold after GitHub has said that the installation is suspended.
+// If the hold is in force, the call was made at the same time as the one that led to
+// it, and that one says whether the installation is still suspended.
 func (h hold) suspend(now time.Time, err error) hold {
-	h.waitError = waitError{why: suspended, until: now.Add(suspendedWait), err: err}
+	again := h.why == suspended && (h.again || !now.Before(h.until))
+	h.waitError = waitError{why: suspended, until: now.Add(suspendedWait), err: err, again: again}
 	return h
 }
 

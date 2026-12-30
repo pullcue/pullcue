@@ -102,6 +102,39 @@ func TestLastTry(t *testing.T) {
 	}
 }
 
+func TestBlames(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		read map[int]bool
+		want bool
+	}{
+		{"none was read", nil, false},
+		{"it was read before in the same look", map[int]bool{5: true}, false},
+		{"another was read", map[int]bool{6: true}, true},
+		{"both were read before", map[int]bool{5: true, 6: true}, true},
+	} {
+		if got := blames(5, tt.read); got != tt.want {
+			t.Errorf("%s: %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestWaitOf(t *testing.T) {
+	early, late := &waitError{until: at(1)}, &waitError{until: at(2)}
+	for _, tt := range []struct {
+		name string
+		errs []error
+		want *waitError
+	}{
+		{"no wait", []error{nil, errUnread, errors.New("bad")}, nil},
+		{"the last to end", []error{nil, early, fmt.Errorf("x: %w", late), early}, late},
+	} {
+		if got := waitOf(tt.errs); got != tt.want {
+			t.Errorf("%s: %+v, want %+v", tt.name, got, tt.want)
+		}
+	}
+}
+
 func TestOutlived(t *testing.T) {
 	l := records.Look{WaitingSince: at(-100 * 24 * 60), AddedAt: at(0)}
 	if outlived(l, at(4*24*60)) {
