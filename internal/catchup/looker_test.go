@@ -1642,6 +1642,169 @@ func (s *stopping) Put(ctx context.Context, r store.Record) (store.Version, erro
 	return s.Store.Put(ctx, r)
 }
 
+// listed is a store that counts the lists of the looks' records, and fails them while
+// broken is set.
+type listed struct {
+	store.Store
+	n      int
+	broken error
+}
+
+func (s *listed) List(ctx context.Context, prefix string) ([]store.Record, error) {
+	if prefix != "looks/" {
+		return s.Store.List(ctx, prefix)
+	}
+	s.n++
+	if s.broken != nil {
+		return nil, s.broken
+	}
+	return s.Store.List(ctx, prefix)
+}
+
+// lists gives how often a copy that runs each minute until a time lists the records.
+func (s *listed) lists(o *outage, k *Looker, end time.Time) int {
+	o.Helper()
+	before := s.n
+	o.everyMinute(k, end)
+	return s.n - before
+}
+
+// While no repository waits, the records are listed every 15 minutes and at a wake.
+func TestAnIdleLookerListsSeldom(t *testing.T) {
+	s := &listed{Store: store.NewMemory()}
+	inOutage(t, s, func(o *outage) {
+		o.gh.repo(100).many(1, at(0), 0)
+		o.until(at(30))
+		o.missed(7, 100, at(0))
+		k := o.copyOf()
+		o.run(k)
+		o.wantLooked(100)
+		// A record that was looked at stays, and does not count as one that waits. The
+		// lists are at minutes 31, 46, 61 and 76.
+		o.until(at(31))
+		if got := s.lists(o, k, at(91)); got != 4 {
+			t.Errorf("an idle copy listed the records %d times in an hour, want 4", got)
+		}
+
+		// The list at minute 91 is the last before the wake.
+		o.run(k)
+		before := s.n
+		o.until(at(95))
+		o.run(k)
+		if got := s.n - before; got != 0 {
+			t.Errorf("%d lists 4 minutes after the last, want none", got)
+		}
+		o.missed(7, 100, at(92))
+		k.Wake()
+		o.run(k)
+		o.wantLooked(100)
+		if got := s.lists(o, k, at(110)); got != 1 {
+			t.Errorf("%d lists in the 15 minutes after the look, want the one that finds nothing", got)
+		}
+	})
+}
+
+// A copy that starts lists the records at once, and one that runs finds a record that
+// another copy added within 15 minutes.
+func TestARecordOfAnotherCopy(t *testing.T) {
+	inOutage(t, store.NewMemory(), func(o *outage) {
+		o.gh.repo(100).many(1, at(0), 0)
+		o.until(at(30))
+		k := o.copyOf()
+		o.run(k)
+		o.missed(7, 100, at(0))
+		o.until(at(31))
+		o.everyMinute(k, at(45))
+		o.waiting(100)
+		o.run(k)
+		o.wantLooked(100)
+
+		o.missed(7, 100, at(40))
+		o.run(o.copyOf())
+		o.wantLooked(100)
+	})
+}
+
+// A repository that waits is listed each minute until it has been looked at, whatever
+// it waits for.
+func TestAWaitingRepositoryIsListedEachMinute(t *testing.T) {
+	for name, tt := range map[string]struct {
+		missed time.Time
+		before func(o *outage) error
+	}{
+		"for the minute after its webhook": {at(39), nil},
+		"for a limit": {at(0), func(o *outage) error {
+			if o.now().Before(at(40)) {
+				return refusedLimit(at(40))
+			}
+			return nil
+		}},
+		"for its time to try again": {at(0), func(o *outage) error {
+			if o.now().Before(at(35)) {
+				return errBad
+			}
+			return nil
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := &listed{Store: store.NewMemory()}
+			inOutage(t, s, func(o *outage) {
+				o.gh.repo(100).many(1, at(0), 0)
+				if tt.before != nil {
+					o.gh.before = func(string, int64, int) error { return tt.before(o) }
+				}
+				o.until(at(30))
+				o.missed(7, 100, tt.missed)
+				k := o.copyOf()
+				for minute := 30; ; minute++ {
+					if _, found := o.waits(100); !found {
+						if minute < 37 {
+							t.Errorf("the look ended at minute %d already", minute)
+						}
+						break
+					}
+					if minute == 60 {
+						t.Fatal("the repository still waits")
+					}
+					before := s.n
+					o.run(k)
+					if got := s.n - before; got != 1 {
+						t.Errorf("%d lists at minute %d, want 1", got, minute)
+					}
+					time.Sleep(time.Minute)
+				}
+				if got := s.lists(o, k, o.now().Add(15*time.Minute)); got != 1 {
+					t.Errorf("%d lists in the 15 minutes afterwards, want 1", got)
+				}
+			})
+		})
+	}
+}
+
+// A list that fails says nothing of what waits, so the next run lists again.
+func TestAFailedListIsNotIdle(t *testing.T) {
+	s := &listed{Store: store.NewMemory()}
+	inOutage(t, s, func(o *outage) {
+		o.gh.repo(100).many(1, at(0), 0)
+		o.until(at(30))
+		k := o.copyOf()
+		o.run(k)
+		o.missed(7, 100, at(0))
+		k.Wake()
+		s.broken = errors.New("the store is down")
+		for range 2 {
+			before := s.n
+			if err := k.Run(ctx); !errors.Is(err, s.broken) || s.n != before+1 {
+				t.Errorf("Run: %v after %d lists, want one list and its error", err, s.n-before)
+			}
+			time.Sleep(time.Minute)
+		}
+		s.broken = nil
+		o.run(k)
+		o.wantLooked(100)
+	})
+}
+
 // PullCue stops at each call to GitHub and at each write in turn. The record waits
 // with its claim given up and with a mark that nothing unread is before. The next
 // start does the rest, and nothing is queued twice.

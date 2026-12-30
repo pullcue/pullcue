@@ -24,6 +24,12 @@ import (
 const LookInterval = time.Minute
 
 const (
+	// idleListEvery is how often Run lists the records while none waits and nothing has
+	// woken this copy. A list reads every record there is, those looked at already
+	// included, which stay for 4 days, and Firestore charges for each. What a pass of
+	// this copy adds comes with a wake, so only a record that another copy added, and
+	// did not live to look at, waits this long.
+	idleListEvery = 15 * time.Minute
 	// renewEvery is how often a look says that it is still going on. Another copy
 	// may take it over 3 minutes after it last did.
 	renewEvery = time.Minute
@@ -90,6 +96,11 @@ type Looker struct {
 	// woken has something in it if Wake has been called since the timer last received
 	// from it.
 	woken chan struct{}
+	// added is whether Wake has been called since Run last listed the records.
+	added atomic.Bool
+	// idleAt is when Run last listed the records, if none waited then, and zero
+	// otherwise. Run alone uses it.
+	idleAt time.Time
 	// looked is when this copy last began a look at each repository that waits, and
 	// damaged has the keys of the damaged records that it has logged. Run alone uses
 	// them.
@@ -131,6 +142,7 @@ func (k *Looker) HeldUntil(installation records.InstallationID) time.Time {
 // Wake says that there is a repository to look at, so that its look need not wait for
 // the timer. It does not block, and is safe for concurrent use.
 func (k *Looker) Wake() {
+	k.added.Store(true)
 	select {
 	case k.woken <- struct{}{}:
 	default:
@@ -146,11 +158,20 @@ func (k *Looker) Woken() <-chan struct{} { return k.woken }
 // for those whose time has not come and those that another copy is looking at. Two
 // runs of one Looker must not overlap. A look that fails is logged, and a later run
 // tries it again. An error means that the data store failed. When ctx is done the look
-// in hand is cut short, and the next run goes on from where it got to.
+// in hand is cut short, and the next run goes on from where it got to. A run does
+// nothing if none waited at the last list, as idleListEvery says.
 func (k *Looker) Run(ctx context.Context) error {
+	now := k.now()
+	if !k.added.Swap(false) && !k.idleAt.IsZero() && now.Sub(k.idleAt) < idleListEvery {
+		return nil
+	}
+	k.idleAt = time.Time{}
 	looks, damaged, err := k.db.Looks(ctx)
 	if err != nil {
 		return fmt.Errorf("reading which repositories are to be looked at: %w", err)
+	}
+	if len(looks) == 0 {
+		k.idleAt = now
 	}
 	k.logDamaged(damaged)
 	looked := map[repoKey]time.Time{}
