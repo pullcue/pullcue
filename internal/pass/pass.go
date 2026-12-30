@@ -9,8 +9,8 @@
 //
 // The record is saved before its entries are queued, and names them until they
 // are in the queue. A pass that stops at any point is made good by the next one
-// for the pull request, which is at the latest that of the webhook that GitHub
-// delivers again, or of the look that goes on.
+// for the pull request, which is as a rule that of the look at the repository that
+// follows a webhook that failed.
 package pass
 
 import (
