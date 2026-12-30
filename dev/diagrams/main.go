@@ -30,7 +30,7 @@ const outDir = "docs/diagrams"
 
 // diagrams are in the order they are shown. The numbers in the titles, and in the
 // boxes of the overview, follow it.
-var diagrams = []diagram{overview, githubToQueue, queueToSlack, dataStore, fromSlack, catchingUp}
+var diagrams = []diagram{overview, githubToQueue, queueToSlack, dataStore, fromSlack, askingGitHub}
 
 // diagram is one diagram, with what is written around it.
 type diagram struct {

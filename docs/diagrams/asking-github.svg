@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 574" role="img" aria-label="Six steps in PullCue, between GitHub above and the data store below: claim the round, ask GitHub which pull requests changed, compare them with the records, make a pass over each that differs, ask for the workflow runs after a merge, and note that the round has finished." font-family="Helvetica, Arial, 'Liberation Sans', sans-serif">
+<rect width="1400" height="574" fill="#f8f3eb"/>
+<rect x="20" y="172" width="1360" height="200" rx="14" fill="#f1e9de" stroke="#b3a796" stroke-width="1.5" stroke-dasharray="6 5"/>
+<polyline points="95,490 95,363" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="95,354 90,363 100,363" fill="#6f6878"/>
+<polyline points="156,354 156,481" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="156,490 151,481 161,481" fill="#6f6878"/>
+<polyline points="217,287 254,287" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="263,287 254,282 254,292" fill="#6f6878"/>
+<polyline points="324,220 324,93" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="324,84 319,93 329,93" fill="#6f6878"/>
+<polyline points="385,84 385,211" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="385,220 380,211 390,211" fill="#6f6878"/>
+<polyline points="446,287 483,287" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="492,287 483,282 483,292" fill="#6f6878"/>
+<polyline points="583,490 583,363" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="583,354 578,363 588,363" fill="#6f6878"/>
+<polyline points="675,287 712,287" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="721,287 712,282 712,292" fill="#6f6878"/>
+<polyline points="812,84 812,211" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="812,220 807,211 817,211" fill="#6f6878"/>
+<polyline points="812,354 812,481" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="812,490 807,481 817,481" fill="#6f6878"/>
+<polyline points="904,287 941,287" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="950,287 941,282 941,292" fill="#6f6878"/>
+<polyline points="1041,84 1041,211" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1041,220 1036,211 1046,211" fill="#6f6878"/>
+<polyline points="1041,354 1041,481" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1041,490 1036,481 1046,481" fill="#6f6878"/>
+<polyline points="1133,287 1170,287" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1179,287 1170,282 1170,292" fill="#6f6878"/>
+<polyline points="1270,354 1270,481" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1270,490 1265,481 1275,481" fill="#6f6878"/>
+<rect x="20" y="20" width="1360" height="64" rx="10" fill="#ebe3d6" stroke="#a89d8c" stroke-width="1.5"/>
+<text x="700" y="47" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">GitHub</text>
+<text x="700" y="68" text-anchor="middle" font-size="15" fill="#625d68">pull requests, reviews, checks</text>
+<text x="34" y="196" text-anchor="start" font-size="15" font-weight="700" fill="#a9361f">PullCue</text>
+<rect x="20" y="490" width="1360" height="64" rx="10" fill="#ffffff" stroke="#211d2d" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="700" y="527" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Data store</text>
+<rect x="34" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="90" cy="266" r="10" fill="#211d2d"/>
+<text x="90" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">1</text>
+<text x="139" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Claim it</text>
+<text x="125" y="293" text-anchor="middle" font-size="15" fill="#625d68">unless another copy has</text>
+<text x="125" y="313" text-anchor="middle" font-size="15" fill="#625d68">begun this round</text>
+<text x="85" y="426" text-anchor="end" font-size="15" fill="#211d2d">last</text>
+<text x="85" y="446" text-anchor="end" font-size="15" fill="#211d2d">round</text>
+<text x="166" y="436" text-anchor="start" font-size="15" fill="#211d2d">claim</text>
+<rect x="263" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="334" cy="256" r="10" fill="#211d2d"/>
+<text x="334" y="260" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">2</text>
+<text x="368" y="262" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Ask</text>
+<text x="354" y="283" text-anchor="middle" font-size="15" fill="#625d68">which PRs changed</text>
+<text x="354" y="303" text-anchor="middle" font-size="15" fill="#625d68">since a day before the</text>
+<text x="354" y="323" text-anchor="middle" font-size="15" fill="#625d68">last round</text>
+<text x="314" y="123" text-anchor="end" font-size="15" fill="#211d2d">one</text>
+<text x="314" y="143" text-anchor="end" font-size="15" fill="#211d2d">search</text>
+<text x="395" y="123" text-anchor="start" font-size="15" fill="#211d2d">PRs that</text>
+<text x="395" y="143" text-anchor="start" font-size="15" fill="#211d2d">changed</text>
+<rect x="492" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="542" cy="266" r="10" fill="#211d2d"/>
+<text x="542" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">3</text>
+<text x="597" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Compare</text>
+<text x="583" y="293" text-anchor="middle" font-size="15" fill="#625d68">does the PR&#39;s record</text>
+<text x="583" y="313" text-anchor="middle" font-size="15" fill="#625d68">say the same?</text>
+<text x="593" y="436" text-anchor="start" font-size="15" fill="#211d2d">PR records</text>
+<rect x="721" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="756" cy="266" r="10" fill="#211d2d"/>
+<text x="756" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">4</text>
+<text x="826" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Look at each</text>
+<text x="812" y="293" text-anchor="middle" font-size="15" fill="#625d68">that differs, with a pass,</text>
+<text x="812" y="313" text-anchor="middle" font-size="15" fill="#625d68">as in diagram 2</text>
+<text x="822" y="123" text-anchor="start" font-size="15" fill="#211d2d">state,</text>
+<text x="822" y="143" text-anchor="start" font-size="15" fill="#211d2d">checks</text>
+<text x="822" y="426" text-anchor="start" font-size="15" fill="#211d2d">queue</text>
+<text x="822" y="446" text-anchor="start" font-size="15" fill="#211d2d">entries</text>
+<rect x="950" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="994" cy="266" r="10" fill="#211d2d"/>
+<text x="994" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">5</text>
+<text x="1055" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Workflows</text>
+<text x="1041" y="293" text-anchor="middle" font-size="15" fill="#625d68">did one fail after a</text>
+<text x="1041" y="313" text-anchor="middle" font-size="15" fill="#625d68">merge?</text>
+<text x="1051" y="123" text-anchor="start" font-size="15" fill="#211d2d">runs on the</text>
+<text x="1051" y="143" text-anchor="start" font-size="15" fill="#211d2d">merge commit</text>
+<text x="1051" y="426" text-anchor="start" font-size="15" fill="#211d2d">queue</text>
+<text x="1051" y="446" text-anchor="start" font-size="15" fill="#211d2d">entries</text>
+<rect x="1179" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="1241" cy="266" r="10" fill="#211d2d"/>
+<text x="1241" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">6</text>
+<text x="1284" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Finish</text>
+<text x="1270" y="293" text-anchor="middle" font-size="15" fill="#625d68">so that the next round</text>
+<text x="1270" y="313" text-anchor="middle" font-size="15" fill="#625d68">goes on from here</text>
+<text x="1280" y="426" text-anchor="start" font-size="15" fill="#211d2d">when the</text>
+<text x="1280" y="446" text-anchor="start" font-size="15" fill="#211d2d">round began</text>
+</svg>

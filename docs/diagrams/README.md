@@ -9,11 +9,11 @@ Overviews of how data moves through PullCue. The details are in [implementation.
 | Diagram | Look at it again after a change to |
 |---|---|
 | [1. The whole picture](#overview) | [`internal/app`](../../internal/app), [`internal/linking`](../../internal/linking), [`internal/status`](../../internal/status), [`internal/metrics`](../../internal/metrics), [overview](../implementation.md#overview), [the status page](../implementation.md#the-status-page), [metrics](../implementation.md#metrics), [how a request moves through the packages](../layout.md#how-a-request-moves-through-the-packages) |
-| [2. From GitHub to the queue](#github-to-queue) | [`internal/githubapp`](../../internal/githubapp), [`internal/pass`](../../internal/pass), [`internal/router`](../../internal/router), [uninstalling from other accounts](../implementation.md#uninstalling-from-other-accounts), [handling a webhook](../implementation.md#handling-a-webhook), [the pass](../implementation.md#the-pass), [failures that arrive before their pull request](../implementation.md#failures-that-arrive-before-their-pull-request) |
+| [2. From GitHub to the queue](#github-to-queue) | [`internal/githubapp`](../../internal/githubapp), [`internal/pass`](../../internal/pass), [`internal/router`](../../internal/router), [uninstalling from other accounts](../implementation.md#uninstalling-from-other-accounts), [handling a webhook](../implementation.md#handling-a-webhook), [the pass](../implementation.md#the-pass) |
 | [3. From the queue to Slack](#queue-to-slack) | [`internal/queue`](../../internal/queue), [`internal/notify`](../../internal/notify), [the queue](../implementation.md#the-queue), [when a message is not taken](../implementation.md#when-a-message-is-not-taken) |
 | [4. The data store, there and back](#data-store) | [`internal/store`](../../internal/store), [`internal/records`](../../internal/records), [storage](../implementation.md#storage) |
 | [5. What comes back from Slack](#from-slack) | [`internal/slackapp`](../../internal/slackapp), [`internal/slackui`](../../internal/slackui), [`internal/rules`](../../internal/rules), [`internal/access`](../../internal/access), [`internal/settings`](../../internal/settings), [`internal/alerts`](../../internal/alerts), [`internal/peopleleft`](../../internal/peopleleft), [questions about a person](../implementation.md#questions-about-a-person), [when links are removed](../implementation.md#when-links-are-removed), [slack](../implementation.md#slack), [startup validation](../implementation.md#startup-validation) |
-| [6. Catching up after a stop](#catching-up) | [`internal/catchup`](../../internal/catchup), [`internal/queue`](../../internal/queue), [catching up](../implementation.md#catching-up), [late notifications](../implementation.md#late-notifications) |
+| [6. Asking GitHub what changed](#asking-github) | [`internal/poll`](../../internal/poll), [`internal/catchup`](../../internal/catchup), [`internal/queue`](../../internal/queue), [asking github what changed](../implementation.md#asking-github-what-changed), [late notifications](../implementation.md#late-notifications) |
 
 To change a diagram, edit its file in [dev/diagrams](../../dev/diagrams), run `go run ./dev/diagrams` from the repository root, look at the result and commit both.
 
@@ -23,13 +23,13 @@ To change a diagram, edit its file in [dev/diagrams](../../dev/diagrams), run `g
 
 GitHub says something changed, PullCue works out who should hear about it, and Slack tells them. The parts of PullCue leave work for each other in the data store.
 
-![GitHub on the left, Slack on the right, and PullCue between them. Its parts are the pass, catch-up, the queue worker, the Slack screens, account linking, and the status page and metrics, around the data store.](overview.svg)
+![GitHub on the left, Slack on the right, and PullCue between them. Its parts are the pass, the rounds, the queue worker, the Slack screens, account linking, and the status page and metrics, around the data store.](overview.svg)
 
 - **Deciding (2).** A webhook about a pull request leads to a pass over it. The pass never calls Slack, so trouble with Slack cannot fail a webhook.
 - **Telling (3).** The worker takes entries from the queue one person or channel at a time, and keeps each until Slack has answered.
 - **Remembering (4).** Everything that has to last is in the store. PullCue can stop at any moment and carry on from there.
 - **Being asked (5).** What people do in Slack arrives over a websocket that PullCue opens itself, so Slack never has to reach in.
-- **Catching up (6).** GitHub keeps a log of every webhook for 3 days. PullCue reads it to learn which repositories it missed something in, and makes a pass over each pull request that changed there.
+- **Asking GitHub (6).** Every 5 minutes PullCue asks GitHub which pull requests changed, and makes a pass over each that differs from its record. So a lost webhook makes a notification a few minutes late, and an outage is made up for.
 - **Watching it.** The status page asks GitHub and Slack how things stand, and shows what this copy of PullCue has seen. The metrics are counts that PullCue keeps in memory.
 - **The numbers in the boxes.** Each number is the diagram below that goes further into that part.
 
@@ -44,8 +44,8 @@ One webhook, from arriving to being answered. The webhook only says which pull r
 - **Repeats do no harm.** A webhook that arrives twice finds nothing changed the second time, so it queues nothing.
 - **The record is saved first.** It lists the entries it owes. If PullCue stops before they are queued, the next pass for that PR queues them.
 - **Two webhooks at once.** A save fails if another pass saved the record first. The pass then starts again from step 2. It gives up after 10 starts.
-- **If a step fails.** PullCue answers with an error. GitHub logs the failure, and catch-up looks at the repository later, as diagram 6 shows.
-- **Checks and workflows.** They name a commit, not a PR. PullCue looks up which PR has that commit. A failure that arrives before its PR is kept for 24 hours.
+- **If a step fails.** PullCue answers with an error. The next round makes up for it, as diagram 6 shows.
+- **Checks and workflows.** They name a commit, not a PR. PullCue looks up which PR has that commit. If it has no such PR on record yet, the PR's own pass or the next round finds the failure.
 - **Webhooks from other accounts.** PullCue serves only the account or enterprise that owns its GitHub App. It ignores webhooks from any other account, and uninstalls itself from there.
 - **Renamed reviewers.** The record identifies reviewers by the ID of their GitHub account, so a new login does not make someone a new reviewer.
 - **What is in an entry.** The event and who to tell, with no text. The message is written when it is sent, from the PR as it is by then.
@@ -86,7 +86,7 @@ Every read and write takes the same path. The store holds small JSON records und
 
 - **Saving without losing a change.** Every record is read with a version. A save can say “only if it is still that version”. If someone else saved first, PullCue reads it again and starts over.
 - **Why several copies are safe.** That check is how two copies of PullCue avoid sending the same message. Several copies need Firestore, because only one process can open the file.
-- **What is not shown.** Short-lived bookkeeping, such as reservations, repositories to look at after an outage, webhooks asked for again and alerts. Most of it has an expiry, and a daily sweep clears it.
+- **What is not shown.** Short-lived bookkeeping, such as reservations, the time of the last round and alerts. Most of it has an expiry, and a daily sweep clears it.
 - **What is never stored.** Tokens, keys and other secrets. Those come from the configuration.
 
 <a id="from-slack"></a>
@@ -123,21 +123,23 @@ Commands, buttons and forms arrive on a websocket that PullCue opens to Slack. T
 - **Renamed GitHub accounts.** PullCue identifies people by account ID. If GitHub's answer is not about that account, PullCue looks up its login by ID and asks again if it has changed.
 - **If GitHub is slow.** The form is answered before GitHub is asked. GitHub then has 22 seconds, after which the person is asked to try again.
 
-<a id="catching-up"></a>
+<a id="asking-github"></a>
 
-## 6. Catching up after a stop
+## 6. Asking GitHub what changed
 
-PullCue was stopped or unreachable and GitHub's webhooks failed. GitHub's own log says which repositories they came from. PullCue looks at what changed there, then tells each person and channel in one message, so that nobody is flooded.
+A webhook can be lost, and none arrives while PullCue is stopped. So every 5 minutes PullCue asks GitHub which pull requests changed, and looks at those that differ from its own records. That is called a round. After an outage, each person and channel gets one message, so that nobody is flooded.
 
-![Six steps in PullCue, between GitHub above and the data store below: find the place in GitHub's log, read the log, note the repositories that missed a webhook, list the pull requests that changed in each, make a pass over each, and mark the repository as looked at.](catching-up.svg)
+![Six steps in PullCue, between GitHub above and the data store below: claim the round, ask GitHub which pull requests changed, compare them with the records, make a pass over each that differs, ask for the workflow runs after a merge, and note that the round has finished.](asking-github.svg)
 
 ### Then the queue worker tells what is late in one message
 
-![An entry whose event is less than 30 minutes old is sent as on any day. For later ones the worker waits for the rest, then sends each person one DM and each channel one message.](catching-up-2.svg)
+![An entry whose event is less than 30 minutes old is sent as on any day. For later ones the worker waits for the rest, then sends each person one DM and each channel one message.](asking-github-2.svg)
 
-- **When it runs.** Steps 1 to 3 run at startup and every 15 minutes. Steps 4 to 6 follow for one repository after another, a minute after the newest webhook it missed at the earliest, and are tried again on a timer of their own.
+- **When it runs.** Every 5 minutes, for one GitHub account after another. After a restart, the first round comes within 5 minutes.
+- **Webhooks are faster.** They tell PullCue of one change at once. What a webhook has told is on record by the next round, which then finds no difference.
 - **Present state only.** PullCue compares how things stand with its own records. What came and went meanwhile, such as a check that failed and has passed since, is told to nobody.
-- **What PullCue still asks for again.** The webhooks about an installation, its repositories or its members, because they can say that something has gone. If there are none, it may ask for one other, which shows that GitHub reaches PullCue.
-- **What it does not find.** What changed before GitHub's 3 days, what GitHub never logged, and some other cases that implementation.md lists, such as a check that fails more than an hour after the push.
+- **What has gone.** Once a day PullCue compares its records with GitHub's lists, and deletes the records of pull requests in repositories and accounts that it is not installed on any more.
+- **What it does not find.** What changed more than 30 days ago, and some rare cases that implementation.md lists, such as an old check that fails when someone runs it again.
+- **Whether webhooks arrive.** Every 15 minutes PullCue reads GitHub's log of webhooks. If the newest one was not accepted, it asks GitHub to send that one again, which shows whether GitHub reaches PullCue.
 - **When someone gets a second late message.** If more late news comes after the first message has gone, or if more than 30 PRs were waiting.
-- **When Slack was the one down.** No webhook was missed. The entries waited in the queue, and the same rule for late messages applies.
+- **When Slack was the one down.** The entries waited in the queue, and the same rule for late messages applies.

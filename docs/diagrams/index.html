@@ -41,14 +41,14 @@ thead th { color: #625d68; font-weight: 400; border-top: 0; }
 <a href="#queue-to-slack">3. From the queue to Slack</a>
 <a href="#data-store">4. The data store, there and back</a>
 <a href="#from-slack">5. What comes back from Slack</a>
-<a href="#catching-up">6. Catching up after a stop</a>
+<a href="#asking-github">6. Asking GitHub what changed</a>
 </nav>
 </header>
 <main>
 <section id="overview">
 <h2>1. The whole picture</h2>
 <p class="intro">GitHub says something changed, PullCue works out who should hear about it, and Slack tells them. The parts of PullCue leave work for each other in the data store.</p>
-<div class="figure"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 850" role="img" aria-label="GitHub on the left, Slack on the right, and PullCue between them. Its parts are the pass, catch-up, the queue worker, the Slack screens, account linking, and the status page and metrics, around the data store." font-family="Helvetica, Arial, 'Liberation Sans', sans-serif">
+<div class="figure"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 850" role="img" aria-label="GitHub on the left, Slack on the right, and PullCue between them. Its parts are the pass, the rounds, the queue worker, the Slack screens, account linking, and the status page and metrics, around the data store." font-family="Helvetica, Arial, 'Liberation Sans', sans-serif">
 <rect width="1400" height="850" fill="#f8f3eb"/>
 <rect x="183" y="20" width="1034" height="590" rx="14" fill="#f1e9de" stroke="#b3a796" stroke-width="1.5" stroke-dasharray="6 5"/>
 <polyline points="170,130 291,130" fill="none" stroke="#6f6878" stroke-width="2"/>
@@ -115,12 +115,11 @@ thead th { color: #625d68; font-weight: 400; border-top: 0; }
 <text x="400" y="159" text-anchor="middle" font-size="15" fill="#625d68">works out what changed</text>
 <text x="400" y="179" text-anchor="middle" font-size="15" fill="#625d68">and who is told</text>
 <rect x="300" y="322" width="200" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
-<circle cx="359" cy="358" r="10" fill="#211d2d"/>
-<text x="359" y="362" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">6</text>
-<text x="414" y="364" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Catch-up</text>
-<text x="400" y="385" text-anchor="middle" font-size="15" fill="#625d68">looks at what changed</text>
-<text x="400" y="405" text-anchor="middle" font-size="15" fill="#625d68">where webhooks were</text>
-<text x="400" y="425" text-anchor="middle" font-size="15" fill="#625d68">missed</text>
+<circle cx="364" cy="368" r="10" fill="#211d2d"/>
+<text x="364" y="372" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">6</text>
+<text x="414" y="374" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Rounds</text>
+<text x="400" y="395" text-anchor="middle" font-size="15" fill="#625d68">look for what no webhook</text>
+<text x="400" y="415" text-anchor="middle" font-size="15" fill="#625d68">told, every 5 minutes</text>
 <rect x="900" y="86" width="200" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
 <circle cx="939" cy="142" r="10" fill="#211d2d"/>
 <text x="939" y="146" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">3</text>
@@ -148,20 +147,20 @@ thead th { color: #625d68; font-weight: 400; border-top: 0; }
 <text x="1000" y="801" text-anchor="middle" font-size="15" fill="#625d68">Prometheus</text>
 <text x="235" y="119" text-anchor="middle" font-size="15" fill="#211d2d">webhooks</text>
 <text x="235" y="196" text-anchor="middle" font-size="15" fill="#211d2d">reads the PR</text>
-<text x="235" y="335" text-anchor="middle" font-size="15" fill="#211d2d">delivery log,</text>
-<text x="235" y="355" text-anchor="middle" font-size="15" fill="#211d2d">changed PRs</text>
-<text x="235" y="432" text-anchor="middle" font-size="15" fill="#211d2d">asks to send</text>
-<text x="235" y="452" text-anchor="middle" font-size="15" fill="#211d2d">a few again</text>
+<text x="235" y="335" text-anchor="middle" font-size="15" fill="#211d2d">changed PRs,</text>
+<text x="235" y="355" text-anchor="middle" font-size="15" fill="#211d2d">failed runs</text>
+<text x="235" y="432" text-anchor="middle" font-size="15" fill="#211d2d">what</text>
+<text x="235" y="452" text-anchor="middle" font-size="15" fill="#211d2d">changed?</text>
 <text x="565" y="99" text-anchor="middle" font-size="15" fill="#211d2d">PR record,</text>
 <text x="565" y="119" text-anchor="middle" font-size="15" fill="#211d2d">queue entries</text>
 <text x="565" y="196" text-anchor="middle" font-size="15" fill="#211d2d">rules, settings,</text>
 <text x="565" y="216" text-anchor="middle" font-size="15" fill="#211d2d">links</text>
-<text x="565" y="335" text-anchor="middle" font-size="15" fill="#211d2d">repositories</text>
-<text x="565" y="355" text-anchor="middle" font-size="15" fill="#211d2d">to look at</text>
-<text x="565" y="432" text-anchor="middle" font-size="15" fill="#211d2d">read up to</text>
-<text x="565" y="452" text-anchor="middle" font-size="15" fill="#211d2d">when</text>
+<text x="565" y="335" text-anchor="middle" font-size="15" fill="#211d2d">when the</text>
+<text x="565" y="355" text-anchor="middle" font-size="15" fill="#211d2d">round began</text>
+<text x="565" y="432" text-anchor="middle" font-size="15" fill="#211d2d">last round,</text>
+<text x="565" y="452" text-anchor="middle" font-size="15" fill="#211d2d">PR records</text>
 <text x="410" y="266" text-anchor="start" font-size="15" fill="#211d2d">each PR</text>
-<text x="410" y="286" text-anchor="start" font-size="15" fill="#211d2d">that changed</text>
+<text x="410" y="286" text-anchor="start" font-size="15" fill="#211d2d">that differs</text>
 <text x="835" y="99" text-anchor="middle" font-size="15" fill="#211d2d">queue entries,</text>
 <text x="835" y="119" text-anchor="middle" font-size="15" fill="#211d2d">PR record</text>
 <text x="835" y="196" text-anchor="middle" font-size="15" fill="#211d2d">what was told</text>
@@ -177,7 +176,7 @@ thead th { color: #625d68; font-weight: 400; border-top: 0; }
 <text x="690" y="488" text-anchor="end" font-size="15" fill="#211d2d">the link</text>
 <text x="710" y="665" text-anchor="start" font-size="15" fill="#211d2d">proof of the</text>
 <text x="710" y="685" text-anchor="start" font-size="15" fill="#211d2d">GitHub account</text>
-<text x="855" y="504" text-anchor="middle" font-size="15" fill="#211d2d">last catch-up</text>
+<text x="855" y="504" text-anchor="middle" font-size="15" fill="#211d2d">last round</text>
 <text x="1010" y="665" text-anchor="start" font-size="15" fill="#211d2d">the status page,</text>
 <text x="1010" y="685" text-anchor="start" font-size="15" fill="#211d2d">and numbers to graph</text>
 </svg>
@@ -187,7 +186,7 @@ thead th { color: #625d68; font-weight: 400; border-top: 0; }
 <div><span class="number">3</span><b>Telling</b><p>The worker takes entries from the queue one person or channel at a time, and keeps each until Slack has answered.</p></div>
 <div><span class="number">4</span><b>Remembering</b><p>Everything that has to last is in the store. PullCue can stop at any moment and carry on from there.</p></div>
 <div><span class="number">5</span><b>Being asked</b><p>What people do in Slack arrives over a websocket that PullCue opens itself, so Slack never has to reach in.</p></div>
-<div><span class="number">6</span><b>Catching up</b><p>GitHub keeps a log of every webhook for 3 days. PullCue reads it to learn which repositories it missed something in, and makes a pass over each pull request that changed there.</p></div>
+<div><span class="number">6</span><b>Asking GitHub</b><p>Every 5 minutes PullCue asks GitHub which pull requests changed, and makes a pass over each that differs from its record. So a lost webhook makes a notification a few minutes late, and an outage is made up for.</p></div>
 <div><b>Watching it</b><p>The status page asks GitHub and Slack how things stand, and shows what this copy of PullCue has seen. The metrics are counts that PullCue keeps in memory.</p></div>
 <div><b>The numbers in the boxes</b><p>Each number is the diagram below that goes further into that part.</p></div>
 </div>
@@ -285,13 +284,13 @@ thead th { color: #625d68; font-weight: 400; border-top: 0; }
 <div><b>Repeats do no harm</b><p>A webhook that arrives twice finds nothing changed the second time, so it queues nothing.</p></div>
 <div><b>The record is saved first</b><p>It lists the entries it owes. If PullCue stops before they are queued, the next pass for that PR queues them.</p></div>
 <div><b>Two webhooks at once</b><p>A save fails if another pass saved the record first. The pass then starts again from step 2. It gives up after 10 starts.</p></div>
-<div><b>If a step fails</b><p>PullCue answers with an error. GitHub logs the failure, and catch-up looks at the repository later, as diagram 6 shows.</p></div>
-<div><b>Checks and workflows</b><p>They name a commit, not a PR. PullCue looks up which PR has that commit. A failure that arrives before its PR is kept for 24 hours.</p></div>
+<div><b>If a step fails</b><p>PullCue answers with an error. The next round makes up for it, as diagram 6 shows.</p></div>
+<div><b>Checks and workflows</b><p>They name a commit, not a PR. PullCue looks up which PR has that commit. If it has no such PR on record yet, the PR&#39;s own pass or the next round finds the failure.</p></div>
 <div><b>Webhooks from other accounts</b><p>PullCue serves only the account or enterprise that owns its GitHub App. It ignores webhooks from any other account, and uninstalls itself from there.</p></div>
 <div><b>Renamed reviewers</b><p>The record identifies reviewers by the ID of their GitHub account, so a new login does not make someone a new reviewer.</p></div>
 <div><b>What is in an entry</b><p>The event and who to tell, with no text. The message is written when it is sent, from the PR as it is by then.</p></div>
 </div>
-<p class="covers">Shows internal/githubapp, internal/pass, internal/router, docs/implementation.md#uninstalling-from-other-accounts, docs/implementation.md#handling-a-webhook, docs/implementation.md#the-pass, docs/implementation.md#failures-that-arrive-before-their-pull-request</p>
+<p class="covers">Shows internal/githubapp, internal/pass, internal/router, docs/implementation.md#uninstalling-from-other-accounts, docs/implementation.md#handling-a-webhook, docs/implementation.md#the-pass</p>
 </section>
 <section id="queue-to-slack">
 <h2>3. From the queue to Slack</h2>
@@ -518,7 +517,7 @@ thead th { color: #625d68; font-weight: 400; border-top: 0; }
 <div class="notes">
 <div><b>Saving without losing a change</b><p>Every record is read with a version. A save can say “only if it is still that version”. If someone else saved first, PullCue reads it again and starts over.</p></div>
 <div><b>Why several copies are safe</b><p>That check is how two copies of PullCue avoid sending the same message. Several copies need Firestore, because only one process can open the file.</p></div>
-<div><b>What is not shown</b><p>Short-lived bookkeeping, such as reservations, repositories to look at after an outage, webhooks asked for again and alerts. Most of it has an expiry, and a daily sweep clears it.</p></div>
+<div><b>What is not shown</b><p>Short-lived bookkeeping, such as reservations, the time of the last round and alerts. Most of it has an expiry, and a daily sweep clears it.</p></div>
 <div><b>What is never stored</b><p>Tokens, keys and other secrets. Those come from the configuration.</p></div>
 </div>
 <p class="covers">Shows internal/store, internal/records, docs/implementation.md#storage</p>
@@ -618,28 +617,32 @@ thead th { color: #625d68; font-weight: 400; border-top: 0; }
 </div>
 <p class="covers">Shows internal/slackapp, internal/slackui, internal/rules, internal/access, internal/settings, internal/alerts, internal/peopleleft, docs/implementation.md#questions-about-a-person, docs/implementation.md#when-links-are-removed, docs/implementation.md#slack, docs/implementation.md#startup-validation</p>
 </section>
-<section id="catching-up">
-<h2>6. Catching up after a stop</h2>
-<p class="intro">PullCue was stopped or unreachable and GitHub&#39;s webhooks failed. GitHub&#39;s own log says which repositories they came from. PullCue looks at what changed there, then tells each person and channel in one message, so that nobody is flooded.</p>
-<div class="figure"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 574" role="img" aria-label="Six steps in PullCue, between GitHub above and the data store below: find the place in GitHub&#39;s log, read the log, note the repositories that missed a webhook, list the pull requests that changed in each, make a pass over each, and mark the repository as looked at." font-family="Helvetica, Arial, 'Liberation Sans', sans-serif">
+<section id="asking-github">
+<h2>6. Asking GitHub what changed</h2>
+<p class="intro">A webhook can be lost, and none arrives while PullCue is stopped. So every 5 minutes PullCue asks GitHub which pull requests changed, and looks at those that differ from its own records. That is called a round. After an outage, each person and channel gets one message, so that nobody is flooded.</p>
+<div class="figure"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 574" role="img" aria-label="Six steps in PullCue, between GitHub above and the data store below: claim the round, ask GitHub which pull requests changed, compare them with the records, make a pass over each that differs, ask for the workflow runs after a merge, and note that the round has finished." font-family="Helvetica, Arial, 'Liberation Sans', sans-serif">
 <rect width="1400" height="574" fill="#f8f3eb"/>
 <rect x="20" y="172" width="1360" height="200" rx="14" fill="#f1e9de" stroke="#b3a796" stroke-width="1.5" stroke-dasharray="6 5"/>
-<polyline points="125,490 125,363" fill="none" stroke="#6f6878" stroke-width="2"/>
-<polygon points="125,354 120,363 130,363" fill="#6f6878"/>
+<polyline points="95,490 95,363" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="95,354 90,363 100,363" fill="#6f6878"/>
+<polyline points="156,354 156,481" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="156,490 151,481 161,481" fill="#6f6878"/>
 <polyline points="217,287 254,287" fill="none" stroke="#6f6878" stroke-width="2"/>
 <polygon points="263,287 254,282 254,292" fill="#6f6878"/>
-<polyline points="354,84 354,211" fill="none" stroke="#6f6878" stroke-width="2"/>
-<polygon points="354,220 349,211 359,211" fill="#6f6878"/>
+<polyline points="324,220 324,93" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="324,84 319,93 329,93" fill="#6f6878"/>
+<polyline points="385,84 385,211" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="385,220 380,211 390,211" fill="#6f6878"/>
 <polyline points="446,287 483,287" fill="none" stroke="#6f6878" stroke-width="2"/>
 <polygon points="492,287 483,282 483,292" fill="#6f6878"/>
-<polyline points="553,354 553,481" fill="none" stroke="#6f6878" stroke-width="2"/>
-<polygon points="553,490 548,481 558,481" fill="#6f6878"/>
-<polyline points="614,354 614,481" fill="none" stroke="#6f6878" stroke-width="2"/>
-<polygon points="614,490 609,481 619,481" fill="#6f6878"/>
+<polyline points="583,490 583,363" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="583,354 578,363 588,363" fill="#6f6878"/>
+<polyline points="675,287 712,287" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="721,287 712,282 712,292" fill="#6f6878"/>
 <polyline points="812,84 812,211" fill="none" stroke="#6f6878" stroke-width="2"/>
 <polygon points="812,220 807,211 817,211" fill="#6f6878"/>
-<polyline points="812,490 812,363" fill="none" stroke="#6f6878" stroke-width="2"/>
-<polygon points="812,354 807,363 817,363" fill="#6f6878"/>
+<polyline points="812,354 812,481" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="812,490 807,481 817,481" fill="#6f6878"/>
 <polyline points="904,287 941,287" fill="none" stroke="#6f6878" stroke-width="2"/>
 <polygon points="950,287 941,282 941,292" fill="#6f6878"/>
 <polyline points="1041,84 1041,211" fill="none" stroke="#6f6878" stroke-width="2"/>
@@ -652,64 +655,65 @@ thead th { color: #625d68; font-weight: 400; border-top: 0; }
 <polygon points="1270,490 1265,481 1275,481" fill="#6f6878"/>
 <rect x="20" y="20" width="1360" height="64" rx="10" fill="#ebe3d6" stroke="#a89d8c" stroke-width="1.5"/>
 <text x="700" y="47" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">GitHub</text>
-<text x="700" y="68" text-anchor="middle" font-size="15" fill="#625d68">keeps a log of every webhook for 3 days</text>
+<text x="700" y="68" text-anchor="middle" font-size="15" fill="#625d68">pull requests, reviews, checks</text>
 <text x="34" y="196" text-anchor="start" font-size="15" font-weight="700" fill="#a9361f">PullCue</text>
 <rect x="20" y="490" width="1360" height="64" rx="10" fill="#ffffff" stroke="#211d2d" stroke-width="1.5" stroke-dasharray="4 3"/>
 <text x="700" y="527" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Data store</text>
 <rect x="34" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
-<circle cx="91" cy="255" r="10" fill="#211d2d"/>
-<text x="91" y="259" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">1</text>
-<text x="139" y="261" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Find its</text>
-<text x="125" y="284" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">place</text>
-<text x="125" y="305" text-anchor="middle" font-size="15" fill="#625d68">when the log was last</text>
-<text x="125" y="325" text-anchor="middle" font-size="15" fill="#625d68">read</text>
-<text x="135" y="436" text-anchor="start" font-size="15" fill="#211d2d">a time</text>
+<circle cx="90" cy="266" r="10" fill="#211d2d"/>
+<text x="90" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">1</text>
+<text x="139" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Claim it</text>
+<text x="125" y="293" text-anchor="middle" font-size="15" fill="#625d68">unless another copy has</text>
+<text x="125" y="313" text-anchor="middle" font-size="15" fill="#625d68">begun this round</text>
+<text x="85" y="426" text-anchor="end" font-size="15" fill="#211d2d">last</text>
+<text x="85" y="446" text-anchor="end" font-size="15" fill="#211d2d">round</text>
+<text x="166" y="436" text-anchor="start" font-size="15" fill="#211d2d">claim</text>
 <rect x="263" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
-<circle cx="299" cy="266" r="10" fill="#211d2d"/>
-<text x="299" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">2</text>
-<text x="368" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Read the log</text>
-<text x="354" y="293" text-anchor="middle" font-size="15" fill="#625d68">back to then, and 5</text>
-<text x="354" y="313" text-anchor="middle" font-size="15" fill="#625d68">minutes more</text>
-<text x="364" y="123" text-anchor="start" font-size="15" fill="#211d2d">each delivery and</text>
-<text x="364" y="143" text-anchor="start" font-size="15" fill="#211d2d">whether it worked</text>
+<circle cx="334" cy="256" r="10" fill="#211d2d"/>
+<text x="334" y="260" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">2</text>
+<text x="368" y="262" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Ask</text>
+<text x="354" y="283" text-anchor="middle" font-size="15" fill="#625d68">which PRs changed</text>
+<text x="354" y="303" text-anchor="middle" font-size="15" fill="#625d68">since a day before the</text>
+<text x="354" y="323" text-anchor="middle" font-size="15" fill="#625d68">last round</text>
+<text x="314" y="123" text-anchor="end" font-size="15" fill="#211d2d">one</text>
+<text x="314" y="143" text-anchor="end" font-size="15" fill="#211d2d">search</text>
+<text x="395" y="123" text-anchor="start" font-size="15" fill="#211d2d">PRs that</text>
+<text x="395" y="143" text-anchor="start" font-size="15" fill="#211d2d">changed</text>
 <rect x="492" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
-<circle cx="533" cy="266" r="10" fill="#211d2d"/>
-<text x="533" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">3</text>
-<text x="597" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Note where</text>
-<text x="583" y="293" text-anchor="middle" font-size="15" fill="#625d68">which repositories</text>
-<text x="583" y="313" text-anchor="middle" font-size="15" fill="#625d68">missed a webhook</text>
-<text x="543" y="426" text-anchor="end" font-size="15" fill="#211d2d">where, and</text>
-<text x="543" y="446" text-anchor="end" font-size="15" fill="#211d2d">since when</text>
-<text x="624" y="426" text-anchor="start" font-size="15" fill="#211d2d">log read</text>
-<text x="624" y="446" text-anchor="start" font-size="15" fill="#211d2d">up to now</text>
+<circle cx="542" cy="266" r="10" fill="#211d2d"/>
+<text x="542" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">3</text>
+<text x="597" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Compare</text>
+<text x="583" y="293" text-anchor="middle" font-size="15" fill="#625d68">does the PR&#39;s record</text>
+<text x="583" y="313" text-anchor="middle" font-size="15" fill="#625d68">say the same?</text>
+<text x="593" y="436" text-anchor="start" font-size="15" fill="#211d2d">PR records</text>
 <rect x="721" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
-<circle cx="759" cy="256" r="10" fill="#211d2d"/>
-<text x="759" y="260" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">4</text>
-<text x="826" y="262" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">List the PRs</text>
-<text x="812" y="283" text-anchor="middle" font-size="15" fill="#625d68">updated since an hour</text>
-<text x="812" y="303" text-anchor="middle" font-size="15" fill="#625d68">before the first one</text>
-<text x="812" y="323" text-anchor="middle" font-size="15" fill="#625d68">missed</text>
-<text x="822" y="123" text-anchor="start" font-size="15" fill="#211d2d">PRs that</text>
-<text x="822" y="143" text-anchor="start" font-size="15" fill="#211d2d">changed</text>
-<text x="822" y="426" text-anchor="start" font-size="15" fill="#211d2d">where, and</text>
-<text x="822" y="446" text-anchor="start" font-size="15" fill="#211d2d">since when</text>
+<circle cx="756" cy="266" r="10" fill="#211d2d"/>
+<text x="756" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">4</text>
+<text x="826" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Look at each</text>
+<text x="812" y="293" text-anchor="middle" font-size="15" fill="#625d68">that differs, with a pass,</text>
+<text x="812" y="313" text-anchor="middle" font-size="15" fill="#625d68">as in diagram 2</text>
+<text x="822" y="123" text-anchor="start" font-size="15" fill="#211d2d">state,</text>
+<text x="822" y="143" text-anchor="start" font-size="15" fill="#211d2d">checks</text>
+<text x="822" y="426" text-anchor="start" font-size="15" fill="#211d2d">queue</text>
+<text x="822" y="446" text-anchor="start" font-size="15" fill="#211d2d">entries</text>
 <rect x="950" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
-<circle cx="985" cy="266" r="10" fill="#211d2d"/>
-<text x="985" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">5</text>
-<text x="1055" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Look at each</text>
-<text x="1041" y="293" text-anchor="middle" font-size="15" fill="#625d68">with a pass, as in</text>
-<text x="1041" y="313" text-anchor="middle" font-size="15" fill="#625d68">diagram 2</text>
-<text x="1051" y="123" text-anchor="start" font-size="15" fill="#211d2d">state, checks,</text>
-<text x="1051" y="143" text-anchor="start" font-size="15" fill="#211d2d">workflow runs</text>
+<circle cx="994" cy="266" r="10" fill="#211d2d"/>
+<text x="994" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">5</text>
+<text x="1055" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Workflows</text>
+<text x="1041" y="293" text-anchor="middle" font-size="15" fill="#625d68">did one fail after a</text>
+<text x="1041" y="313" text-anchor="middle" font-size="15" fill="#625d68">merge?</text>
+<text x="1051" y="123" text-anchor="start" font-size="15" fill="#211d2d">runs on the</text>
+<text x="1051" y="143" text-anchor="start" font-size="15" fill="#211d2d">merge commit</text>
 <text x="1051" y="426" text-anchor="start" font-size="15" fill="#211d2d">queue</text>
 <text x="1051" y="446" text-anchor="start" font-size="15" fill="#211d2d">entries</text>
 <rect x="1179" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
-<circle cx="1239" cy="266" r="10" fill="#211d2d"/>
-<text x="1239" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">6</text>
-<text x="1284" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Mark it</text>
-<text x="1270" y="293" text-anchor="middle" font-size="15" fill="#625d68">or try again later if</text>
-<text x="1270" y="313" text-anchor="middle" font-size="15" fill="#625d68">something failed</text>
-<text x="1280" y="436" text-anchor="start" font-size="15" fill="#211d2d">looked at</text>
+<circle cx="1241" cy="266" r="10" fill="#211d2d"/>
+<text x="1241" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">6</text>
+<text x="1284" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Finish</text>
+<text x="1270" y="293" text-anchor="middle" font-size="15" fill="#625d68">so that the next round</text>
+<text x="1270" y="313" text-anchor="middle" font-size="15" fill="#625d68">goes on from here</text>
+<text x="1280" y="426" text-anchor="start" font-size="15" fill="#211d2d">when the</text>
+<text x="1280" y="446" text-anchor="start" font-size="15" fill="#211d2d">round began</text>
 </svg>
 </div>
 <h3>Then the queue worker tells what is late in one message</h3>
@@ -728,14 +732,15 @@ thead th { color: #625d68; font-weight: 400; border-top: 0; }
 <rect x="20" y="50" width="330" height="116" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
 <text x="185" y="82" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Did it happen more than 30 minutes</text>
 <text x="185" y="105" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">ago?</text>
-<text x="185" y="126" text-anchor="middle" font-size="15" fill="#625d68">after an outage, counted from the first</text>
-<text x="185" y="146" text-anchor="middle" font-size="15" fill="#625d68">webhook its repository missed</text>
+<text x="185" y="126" text-anchor="middle" font-size="15" fill="#625d68">after an outage, counted from the last round</text>
+<text x="185" y="146" text-anchor="middle" font-size="15" fill="#625d68">before it</text>
 <rect x="20" y="218" width="330" height="52" rx="10" fill="#ffffff" stroke="#d8d0c7" stroke-width="1.5"/>
 <text x="185" y="249" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Sent as on any day</text>
 <rect x="490" y="50" width="330" height="116" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
-<text x="655" y="93" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Wait for the rest</text>
-<text x="655" y="114" text-anchor="middle" font-size="15" fill="#625d68">until no more late news has come for 2</text>
-<text x="655" y="134" text-anchor="middle" font-size="15" fill="#625d68">minutes, and for 10 minutes at most</text>
+<text x="655" y="83" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Wait for the rest</text>
+<text x="655" y="104" text-anchor="middle" font-size="15" fill="#625d68">until a round has finished and no late news</text>
+<text x="655" y="124" text-anchor="middle" font-size="15" fill="#625d68">has come for 2 minutes, but at most 10</text>
+<text x="655" y="144" text-anchor="middle" font-size="15" fill="#625d68">minutes</text>
 <rect x="960" y="20" width="420" height="84" rx="10" fill="#eef3ea" stroke="#6c8a5c" stroke-width="1.5"/>
 <text x="1170" y="47" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">A person gets one DM</text>
 <text x="1170" y="68" text-anchor="middle" font-size="15" fill="#625d68">The usual one, marked late, for one thing. A list with a line</text>
@@ -749,14 +754,16 @@ thead th { color: #625d68; font-weight: 400; border-top: 0; }
 </svg>
 </div>
 <div class="notes">
-<div><b>When it runs</b><p>Steps 1 to 3 run at startup and every 15 minutes. Steps 4 to 6 follow for one repository after another, a minute after the newest webhook it missed at the earliest, and are tried again on a timer of their own.</p></div>
+<div><b>When it runs</b><p>Every 5 minutes, for one GitHub account after another. After a restart, the first round comes within 5 minutes.</p></div>
+<div><b>Webhooks are faster</b><p>They tell PullCue of one change at once. What a webhook has told is on record by the next round, which then finds no difference.</p></div>
 <div><b>Present state only</b><p>PullCue compares how things stand with its own records. What came and went meanwhile, such as a check that failed and has passed since, is told to nobody.</p></div>
-<div><b>What PullCue still asks for again</b><p>The webhooks about an installation, its repositories or its members, because they can say that something has gone. If there are none, it may ask for one other, which shows that GitHub reaches PullCue.</p></div>
-<div><b>What it does not find</b><p>What changed before GitHub&#39;s 3 days, what GitHub never logged, and some other cases that implementation.md lists, such as a check that fails more than an hour after the push.</p></div>
+<div><b>What has gone</b><p>Once a day PullCue compares its records with GitHub&#39;s lists, and deletes the records of pull requests in repositories and accounts that it is not installed on any more.</p></div>
+<div><b>What it does not find</b><p>What changed more than 30 days ago, and some rare cases that implementation.md lists, such as an old check that fails when someone runs it again.</p></div>
+<div><b>Whether webhooks arrive</b><p>Every 15 minutes PullCue reads GitHub&#39;s log of webhooks. If the newest one was not accepted, it asks GitHub to send that one again, which shows whether GitHub reaches PullCue.</p></div>
 <div><b>When someone gets a second late message</b><p>If more late news comes after the first message has gone, or if more than 30 PRs were waiting.</p></div>
-<div><b>When Slack was the one down</b><p>No webhook was missed. The entries waited in the queue, and the same rule for late messages applies.</p></div>
+<div><b>When Slack was the one down</b><p>The entries waited in the queue, and the same rule for late messages applies.</p></div>
 </div>
-<p class="covers">Shows internal/catchup, internal/queue, docs/implementation.md#catching-up, docs/implementation.md#late-notifications</p>
+<p class="covers">Shows internal/poll, internal/catchup, internal/queue, docs/implementation.md#asking-github-what-changed, docs/implementation.md#late-notifications</p>
 </section>
 </main>
 </body>

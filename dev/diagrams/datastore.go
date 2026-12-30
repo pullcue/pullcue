@@ -61,7 +61,7 @@ var dataStore = diagram{
 		notes{
 			{0, "Saving without losing a change", "Every record is read with a version. A save can say “only if it is still that version”. If someone else saved first, PullCue reads it again and starts over."},
 			{0, "Why several copies are safe", "That check is how two copies of PullCue avoid sending the same message. Several copies need Firestore, because only one process can open the file."},
-			{0, "What is not shown", "Short-lived bookkeeping, such as reservations, repositories to look at after an outage, webhooks asked for again and alerts. Most of it has an expiry, and a daily sweep clears it."},
+			{0, "What is not shown", "Short-lived bookkeeping, such as reservations, the time of the last round and alerts. Most of it has an expiry, and a daily sweep clears it."},
 			{0, "What is never stored", "Tokens, keys and other secrets. Those come from the configuration."},
 		},
 	},
