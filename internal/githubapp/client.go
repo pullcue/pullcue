@@ -5,6 +5,7 @@ package githubapp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -84,7 +85,8 @@ func (c *Client) InternalRepository(ctx context.Context) (repo Repository, ok bo
 }
 
 // repositoryPages calls each with one page after another of the repositories that
-// the installation covers, until each returns false.
+// the installation covers, until each returns false. An answer with no list in it is an
+// error, and not an installation that covers nothing.
 func (c *Client) repositoryPages(ctx context.Context, each func(page []Repository) (more bool)) error {
 	path := "/installation/repositories?per_page=" + strconv.Itoa(perPage)
 	for path != "" {
@@ -94,6 +96,9 @@ func (c *Client) repositoryPages(ctx context.Context, each func(page []Repositor
 		h, err := c.call(ctx, "list_repositories", http.MethodGet, path, nil, &page)
 		if err != nil {
 			return err
+		}
+		if page.Repositories == nil {
+			return errors.New("GitHub's answer has no list of repositories")
 		}
 		if !each(page.Repositories) {
 			return nil

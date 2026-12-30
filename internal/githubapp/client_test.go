@@ -655,6 +655,17 @@ func TestInternalRepository(t *testing.T) {
 	})
 }
 
+// An answer with no list in it does not say that the installation covers nothing.
+func TestRepositoriesWithoutAList(t *testing.T) {
+	for answer, bad := range map[string]bool{`{}`: true, `{"repositories":null}`: true, `{"total_count":0,"repositories":[]}`: false} {
+		f := newFake(t)
+		f.handle("GET /installation/repositories", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, answer) })
+		if repos, err := f.app().Client(7).Repositories(context.Background()); (err != nil) != bad || len(repos) != 0 {
+			t.Errorf("with the answer %s the repositories = %v, %v; want an error: %v", answer, repos, err, bad)
+		}
+	}
+}
+
 // A list with a page that fails is no list.
 func TestRepositoriesWithAPageThatFails(t *testing.T) {
 	f := newFake(t)

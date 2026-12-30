@@ -30,11 +30,7 @@ const (
 // storedOf checks which repositories an installation has records of pull requests in.
 func (f *fixture) storedOf(when string, inst records.InstallationID, want ...records.RepositoryID) {
 	f.Helper()
-	repos, err := f.db.RepositoriesOf(ctx, inst)
-	if err != nil {
-		f.Fatal(err)
-	}
-	if got := slices.Sorted(maps.Keys(repos)); !slices.Equal(got, want) {
+	if got := f.left(inst); !slices.Equal(got, want) {
 		f.Errorf("%s: pull requests of the repositories %v are stored for %d, want %v", when, got, inst, want)
 	}
 }
@@ -60,6 +56,17 @@ func (f *fixture) calls() string {
 // another account, so GitHub's search does not find it any more.
 func (f *fixture) leaves(id, to int64) {
 	f.gh.Covers[id], f.gh.Repos[id].Name = to, fmt.Sprintf("other/r%d", id)
+}
+
+// left gives the repositories that an installation has records of pull requests in, for a
+// comparison that stops part way. It gets to them in any order.
+func (f *fixture) left(inst records.InstallationID) []records.RepositoryID {
+	f.Helper()
+	repos, err := f.db.RepositoriesOf(ctx, inst)
+	if err != nil {
+		f.Fatal(err)
+	}
+	return slices.Sorted(maps.Keys(repos))
 }
 
 // withStored has pull requests of some repositories on record, and lets the time pass until
@@ -188,45 +195,48 @@ func TestAListThatLacksARepository(t *testing.T) {
 	}
 }
 
-// The list and the questions about what it lacks count against the allowance as any call.
-// Once that has to be kept for webhooks no other question is asked, and after a refusal the
-// rounds wait too.
+// The list is asked for as the installation, and its answer can say that so few calls are
+// left that they are kept for webhooks. Nothing is then asked about what the list lacks. The
+// questions are asked as the GitHub App and say nothing of that, but once GitHub refuses the
+// list or a question for a rate limit, nothing more is asked and the rounds wait.
 func TestAComparisonUsesTheAllowance(t *testing.T) {
-	inBubble(t, func(f *fixture) {
-		p := f.withStored(100, 200, 300)
-		f.gh.Before = func(op string, inst int64, _ int) error {
-			if op == "repositories" {
-				clear(f.gh.Covers)
-			}
-			if op == "installation" {
-				for id := range f.gh.Repos {
-					f.gh.Covers[id] = 7
+	low := githubapp.Limit{Installation: 7, Resource: "core", Remaining: 10, Total: 5000, Reset: at(day + 12)}
+	refused := githubtest.RefusedLimit(at(day + 60))
+	for _, tt := range []struct {
+		name, op string
+		err      error
+		calls    string
+		why      Reason
+	}{
+		{"few calls are left after the list", "repositories", nil, "repositories 1", Reserved},
+		{"the list is refused", "repositories", refused, "repositories 1", Refused},
+		{"a question is refused", "installation", refused, "installation 1, repositories 1", Refused},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			inBubble(t, func(f *fixture) {
+				p := f.withStored(100, 200, 300)
+				for _, id := range []int64{100, 200, 300} {
+					f.leaves(id, 0)
 				}
-				p.allowances.Observe(githubapp.Limit{Installation: 7, Resource: "core", Remaining: 10, Total: 5000, Reset: at(day + 12)})
-			}
-			return nil
-		}
-		f.run(p)
-		f.storedOf("the comparison", 7, 100, 200, 300)
-		if got, want := f.calls(), "installation 1, repositories 1"; got != want {
-			t.Errorf("asked %q, want %q", got, want)
-		}
-		f.wantLines("the comparison", notCompared)
-	})
-	for _, op := range []string{"repositories", "installation"} {
-		inBubble(t, func(f *fixture) {
-			p := f.withStored(100, 200)
-			f.leaves(200, 0)
-			f.gh.Before = func(got string, _ int64, _ int) error {
-				if got == op {
-					return githubtest.RefusedLimit(at(day + 60))
+				f.gh.Before = func(op string, _ int64, _ int) error {
+					if op != tt.op {
+						return nil
+					}
+					if tt.err == nil {
+						p.allowances.Observe(low)
+					}
+					return tt.err
 				}
-				return nil
-			}
-			f.run(p)
-			if w := p.allowances.Held(7, f.now()); w == nil || w.Why != Refused {
-				t.Errorf("after a refusal of %q the allowance is held for %v, want the refusal", op, w)
-			}
+				f.run(p)
+				f.storedOf("the comparison", 7, 100, 200, 300)
+				if got := f.calls(); got != tt.calls {
+					t.Errorf("asked %q, want %q", got, tt.calls)
+				}
+				f.wantLines("the comparison", notCompared)
+				if w := p.allowances.Held(7, f.now()); w == nil || w.Why != tt.why {
+					t.Errorf("the rounds wait for %+v, want the reason %v", w, tt.why)
+				}
+			})
 		})
 	}
 }
@@ -614,8 +624,10 @@ func TestAClaimThatIsLostDuringAComparison(t *testing.T) {
 				return nil
 			}
 			f.run(p)
-			f.storedOf("the comparison", 7, 200, 300)
-			f.wantLines("the comparison", leftLine+"100", endedLine)
+			if got := f.left(7); len(got) != 2 {
+				t.Errorf("pull requests of the repositories %v are stored, want those of two", got)
+			}
+			f.wantLines("the comparison", leftLine, endedLine)
 			if r := f.record(7); r.Holder != "other" || !r.CompareAt.Equal(at(day)) {
 				t.Errorf("the record is %+v, want the other copy's, with the comparison due", r)
 			}
@@ -749,8 +761,10 @@ func TestALongComparison(t *testing.T) {
 			return nil
 		}
 		f.run(p)
-		f.storedOf("the first comparison", 7, 200)
-		f.wantLines("the first comparison", leftLine+"100", notCompared)
+		if got := f.left(7); len(got) != 1 {
+			t.Errorf("pull requests of the repositories %v are stored, want those of one", got)
+		}
+		f.wantLines("the first comparison", leftLine, notCompared)
 		f.wantFinished("the first comparison", at(day))
 		f.until(at(day + 4*60 + 10))
 		f.run(p)

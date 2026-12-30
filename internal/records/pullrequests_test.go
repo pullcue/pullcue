@@ -670,8 +670,9 @@ func TestDeleteRepositoryPartWay(t *testing.T) {
 	}
 }
 
-// What people have been told goes just before the pull request's record, so that no pass
-// finds that record and takes it that nobody has been told anything.
+// What people have been told goes just before the pull request's record. A pass in between
+// finds that record and takes it that nobody has been told anything, so the time between
+// the two is kept short. It is not nothing.
 func TestDeleteRepositoryOrder(t *testing.T) {
 	var kinds []string
 	m := &onDelete{Memory: store.NewMemory()}

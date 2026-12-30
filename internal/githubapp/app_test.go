@@ -295,6 +295,8 @@ func TestRepositoryInstallationByID(t *testing.T) {
 			_, _ = io.WriteString(w, `{"id":193,"account":{"login":"pullcue","type":"Organization"}}`)
 		case "500":
 			w.WriteHeader(http.StatusInternalServerError)
+		case "200":
+			_, _ = io.WriteString(w, `{}`)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = io.WriteString(w, `{"message":"Not Found"}`)
@@ -310,6 +312,9 @@ func TestRepositoryInstallationByID(t *testing.T) {
 	}
 	if _, _, err := a.RepositoryInstallationByID(context.Background(), 500); err == nil {
 		t.Error("a server error gave no error")
+	}
+	if _, ok, err := a.RepositoryInstallationByID(context.Background(), 200); err == nil || ok {
+		t.Errorf("an answer that names no installation: %v, %v; want an error", ok, err)
 	}
 }
 
@@ -555,6 +560,10 @@ func TestUninstallForgetsTheToken(t *testing.T) {
 func TestInstallation(t *testing.T) {
 	f := newFake(t)
 	f.handle("GET /app/installations/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("id") == "11" {
+			_, _ = io.WriteString(w, `{}`)
+			return
+		}
 		if r.PathValue("id") != "9" {
 			http.NotFound(w, r)
 			return
@@ -568,6 +577,9 @@ func TestInstallation(t *testing.T) {
 	}
 	if _, ok, err := a.Installation(context.Background(), 10); ok || err != nil {
 		t.Errorf("Installation(10) = %v, %v; want none and no error", ok, err)
+	}
+	if _, ok, err := a.Installation(context.Background(), 11); ok || err == nil {
+		t.Errorf("Installation(11), whose answer names none = %v, %v; want an error", ok, err)
 	}
 }
 

@@ -677,8 +677,11 @@ func (db *DB) deletePRsOf(ctx context.Context, inst InstallationID) error {
 // From then on a worker that writes one finds that the pull request's record has gone, and
 // deletes it.
 //
-// If the deletion stops after the head pointers, and the repository has been given back
-// since, a pull request's record is left without its pointers until the next push.
+// If the deletion stops after the pointers, and the repository has been given back since, a
+// pull request's record is left without them. An open one gets a head pointer at the next
+// push, and until then only the rounds find a check that fails. One that has merged gets no
+// merge pointer again. Nobody is then told of a workflow that fails after the merge,
+// because a run that a round finds is looked up by that pointer too.
 func (db *DB) deleteUnder(ctx context.Context, part string) error {
 	for _, kind := range []string{waitsPrefix, unmatchedPrefix, headsPrefix, mergePrefix, shownPrefix, prsPrefix, shownPrefix} {
 		if err := db.deleteAll(ctx, kind+part); err != nil {

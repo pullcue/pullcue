@@ -113,8 +113,8 @@ type Deps struct {
 	Records *records.DB
 	GitHub  GitHub
 	Passes  Passes
-	// Allowances is what GitHub allows each installation. Every answer from GitHub is to
-	// reach it.
+	// Allowances is what GitHub allows each installation. Every answer to a call as an
+	// installation is to reach it.
 	Allowances *Allowances
 	// App is the ID of the GitHub App as which PullCue runs.
 	App int64

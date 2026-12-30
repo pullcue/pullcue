@@ -135,7 +135,7 @@ func NewAllowances() *Allowances {
 }
 
 // Observe takes in how many calls GitHub says an installation has left. It is to be
-// called after each answer from GitHub, whatever led to the call.
+// called after each answer to a call as the installation, whatever led to the call.
 func (a *Allowances) Observe(l githubapp.Limit) {
 	a.mu.Lock()
 	defer a.mu.Unlock()

@@ -210,13 +210,7 @@ func (a *App) Installations(ctx context.Context) ([]Installation, error) {
 // false if there is none, which GitHub answers with 404.
 func (a *App) Installation(ctx context.Context, id int64) (inst Installation, ok bool, err error) {
 	_, err = a.asApp(ctx, "get_installation", http.MethodGet, "/app/installations/"+strconv.FormatInt(id, 10), nil, &inst)
-	if IsNotFound(err) {
-		return Installation{}, false, nil
-	}
-	if err != nil {
-		return Installation{}, false, err
-	}
-	return inst, true, nil
+	return foundInstallation(inst, err)
 }
 
 // Uninstall removes the app from the installation with the given ID, as the
@@ -244,13 +238,7 @@ func (a *App) Uninstall(ctx context.Context, installation int64) (removed bool, 
 func (a *App) RepositoryInstallation(ctx context.Context, owner, name string) (inst Installation, ok bool, err error) {
 	path := "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(name) + "/installation"
 	_, err = a.asApp(ctx, "get_repository_installation", http.MethodGet, path, nil, &inst)
-	if IsNotFound(err) {
-		return Installation{}, false, nil
-	}
-	if err != nil {
-		return Installation{}, false, err
-	}
-	return inst, true, nil
+	return foundInstallation(inst, err)
 }
 
 // RepositoryInstallationByID returns the installation that covers a
@@ -260,8 +248,18 @@ func (a *App) RepositoryInstallation(ctx context.Context, owner, name string) (i
 func (a *App) RepositoryInstallationByID(ctx context.Context, id int64) (inst Installation, ok bool, err error) {
 	path := "/repositories/" + strconv.FormatInt(id, 10) + "/installation"
 	_, err = a.asApp(ctx, "get_repository_installation", http.MethodGet, path, nil, &inst)
+	return foundInstallation(inst, err)
+}
+
+// foundInstallation is what came of a call for one installation. ok is false only if GitHub
+// answered with 404. An answer that names no installation is an error, because what PullCue
+// stores is deleted when there is none, or another one covers a repository.
+func foundInstallation(inst Installation, err error) (_ Installation, ok bool, _ error) {
 	if IsNotFound(err) {
 		return Installation{}, false, nil
+	}
+	if err == nil && inst.ID == 0 {
+		err = errors.New("GitHub's answer about an installation names none")
 	}
 	if err != nil {
 		return Installation{}, false, err

@@ -232,7 +232,9 @@ func (r *round) covers(ctx context.Context, s *subject) (covered bool, err error
 }
 
 // coversNow asks GitHub which installation covers a repository, and reports whether it is
-// this one.
+// this one. The question is asked as the GitHub App, so it does not count against the
+// installation's allowance or say how much of that is left. It waits all the same while the
+// rounds do, and if GitHub refuses it for a rate limit they wait.
 func (r *round) coversNow(ctx context.Context, repository int64) (covered bool, err error) {
 	err = r.ask(func() error {
 		inst, ok, err := r.github.RepositoryInstallationByID(ctx, repository)

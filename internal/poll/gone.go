@@ -7,8 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
 	"strings"
 	"time"
 
@@ -96,7 +94,9 @@ func (r *round) deleteGone(ctx context.Context) error {
 	}); err != nil {
 		return fmt.Errorf("listing the repositories: %w", err)
 	}
-	for _, id := range slices.Sorted(maps.Keys(gone)) {
+	// The order is another one each time, so that comparisons that are cut short get to all
+	// of them in the end.
+	for id, name := range gone {
 		if covered, err := r.coversNow(ctx, int64(id)); err != nil {
 			return err
 		} else if covered {
@@ -108,7 +108,7 @@ func (r *round) deleteGone(ctx context.Context) error {
 		if err := r.db.DeleteRepository(ctx, r.record.Installation, id); err != nil {
 			return fmt.Errorf("deleting what is stored about the repository %d: %w", id, err)
 		}
-		r.log.Info("a repository has left an account's installation, so its pull requests are forgotten", append(about(r.inst), "repository", gone[id], "repository_id", int64(id))...)
+		r.log.Info("a repository has left an account's installation, so its pull requests are forgotten", append(about(r.inst), "repository", name, "repository_id", int64(id))...)
 	}
 	return nil
 }
