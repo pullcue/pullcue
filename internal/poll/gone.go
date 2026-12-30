@@ -51,7 +51,7 @@ func (p *Poller) compared(err error) time.Time {
 // that the installation covers, if that is due. It comes after the round's work and does
 // not keep the round from finishing. A stop or a lost claim leaves it due.
 func (r *round) compareRepositories(ctx context.Context, e ending) {
-	if !r.due(r.record) || MeaningOf(e.err) == Gone || r.allowances.Held(r.inst.ID, r.now()) != nil {
+	if !r.due(r.record) || meaningOf(e.err) == gone || r.allowances.held(r.inst.ID, r.now()) != nil {
 		return
 	}
 	limited, cancel := context.WithTimeout(ctx, compareLimit)
@@ -144,7 +144,7 @@ func (p *Poller) compareInstallation(ctx context.Context, last records.Rounds) e
 	if gone || lost {
 		return nil
 	}
-	writing, cancel := Unstopped(ctx)
+	writing, cancel := unstopped(ctx)
 	defer cancel()
 	if err := p.db.EndRound(writing, claim, false, p.now()); err != nil && !errors.Is(err, records.ErrConflict) {
 		return err
@@ -184,7 +184,7 @@ func (p *Poller) deleteIfGone(ctx context.Context, claim records.Rounds) (gone b
 	return true, nil
 }
 
-// sayOnce logs a warning about a record of rounds once since the start.
+// sayOnce logs a warning once since the start.
 func (p *Poller) sayOnce(key, msg string, attrs ...any) {
 	if !p.said[key] {
 		p.said[key] = true

@@ -41,7 +41,7 @@ func TestReservedUntil(t *testing.T) {
 // for one that does not wait.
 func checkWaits(t *testing.T, a *Allowances, installation int64, now time.Time, why Reason, until time.Time) {
 	t.Helper()
-	w := a.Held(installation, now)
+	w := a.held(installation, now)
 	if until.IsZero() {
 		if w != nil {
 			t.Errorf("installation %d waits at %v: %v", installation, now, w)
@@ -103,7 +103,7 @@ func TestRefusals(t *testing.T) {
 		until := now.Add(time.Duration(minutes) * time.Minute)
 		checkWaits(t, a, 7, now, Refused, until)
 		// Nothing that ends meanwhile takes the hold away.
-		a.Passed(7, now.Add(time.Second))
+		a.passed(7, now.Add(time.Second))
 		checkWaits(t, a, 7, until.Add(-time.Second), Refused, until)
 		now = until
 	}
@@ -116,7 +116,7 @@ func TestRefusals(t *testing.T) {
 	now = now.Add(50 * time.Minute)
 
 	// After calls that were not refused it is the first again.
-	a.Passed(7, now)
+	a.passed(7, now)
 	refuse(now, now.Add(time.Minute))
 	checkWaits(t, a, 7, now, Refused, now.Add(time.Minute))
 }
@@ -130,9 +130,6 @@ func TestSuspension(t *testing.T) {
 			err := a.note(7, gitHubs, now)
 			if err == nil || err.Error() != gitHubs.Error() {
 				t.Errorf("noted as %v, want GitHub's answer", err)
-			}
-			if w, ok := errors.AsType[*WaitError](err); !ok || w.Again != now.After(at(0)) {
-				t.Errorf("noted at %v as %+v, want it to say whether it was suspended before", now, err)
 			}
 			checkWaits(t, a, 7, now, Suspended, now.Add(15*time.Minute))
 		}
@@ -149,11 +146,11 @@ func TestSuspension(t *testing.T) {
 
 func TestWaiting(t *testing.T) {
 	for n, minutes := range []int{1, 1, 2, 4, 8, 15, 15, 15} {
-		if got := Waiting(n); got != time.Duration(minutes)*time.Minute {
-			t.Errorf("Waiting(%d) = %v, want %d minutes", n, got, minutes)
+		if got := waiting(n); got != time.Duration(minutes)*time.Minute {
+			t.Errorf("waiting(%d) = %v, want %d minutes", n, got, minutes)
 		}
 	}
-	if got := Waiting(1000); got != 15*time.Minute {
-		t.Errorf("Waiting(1000) = %v", got)
+	if got := waiting(1000); got != 15*time.Minute {
+		t.Errorf("waiting(1000) = %v", got)
 	}
 }

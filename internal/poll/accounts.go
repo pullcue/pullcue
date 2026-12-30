@@ -53,7 +53,7 @@ func (p *Poller) Accounts(ctx context.Context) (accounts []Account, known bool, 
 			continue
 		}
 		accounts = append(accounts, Account{Login: s.inst.Account.Login, Suspended: s.inst.Suspended(), Resumed: s.resumed, Rounds: r,
-			Wait: p.allowances.Held(s.inst.ID, p.now())})
+			Wait: p.allowances.held(s.inst.ID, p.now())})
 	}
 	slices.SortFunc(accounts, func(a, b Account) int { return strings.Compare(a.Login, b.Login) })
 	return accounts, true, nil

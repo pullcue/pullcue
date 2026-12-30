@@ -6,7 +6,6 @@ package poll
 import (
 	"errors"
 	"fmt"
-	"log/slog"
 	"sync"
 	"time"
 
@@ -14,11 +13,11 @@ import (
 )
 
 const (
-	// reservePart is how much of an installation's calls rounds and looks leave to
+	// reservePart is how much of an installation's calls the rounds leave to
 	// webhooks, which use the same allowance: a fifth.
 	reservePart = 5
-	// firstWait is how long an installation's rounds and looks wait after GitHub
-	// refuses a call for a rate limit. The wait doubles each time that this happens
+	// firstWait is how long an installation's rounds wait after GitHub refuses
+	// a call for a rate limit. The wait doubles each time that this happens
 	// again, up to longestWait.
 	firstWait   = time.Minute
 	longestWait = 15 * time.Minute
@@ -27,8 +26,8 @@ const (
 	suspendedWait = 15 * time.Minute
 )
 
-// Waiting gives the wait after something has gone wrong for the nth time in a row.
-func Waiting(n int) time.Duration {
+// waiting gives the wait after something has gone wrong for the nth time in a row.
+func waiting(n int) time.Duration {
 	d := firstWait
 	for ; n > 1 && d < longestWait; n-- {
 		d *= 2
@@ -36,7 +35,7 @@ func Waiting(n int) time.Duration {
 	return min(d, longestWait)
 }
 
-// Reason is why the rounds and looks of an installation wait.
+// Reason is why the rounds of an installation wait.
 type Reason int
 
 const (
@@ -48,15 +47,13 @@ const (
 	Suspended
 )
 
-// WaitError says that no round and no look of an installation may call GitHub before a
-// time. It is no failure of the round or the look.
+// WaitError says that no round of an installation may call GitHub before a time. It is no
+// failure of the round.
 type WaitError struct {
 	Why   Reason
 	Until time.Time
 	// Err is GitHub's refusal, or nil if the reserve is the reason.
 	Err error
-	// Again means that the installation is still suspended after such a wait.
-	Again bool
 }
 
 func (e *WaitError) Error() string {
@@ -66,7 +63,7 @@ func (e *WaitError) Error() string {
 	return e.Err.Error()
 }
 
-// hold is what GitHub's refusals mean for the rounds and looks of an installation.
+// hold is what GitHub's refusals mean for the rounds of an installation.
 type hold struct {
 	WaitError
 	// refusals counts the rate limits that were met one after another.
@@ -80,7 +77,7 @@ func (h hold) refuse(named, now time.Time, err error) hold {
 	if !now.Before(h.Until) {
 		h.refusals++
 	}
-	until := now.Add(Waiting(h.refusals))
+	until := now.Add(waiting(h.refusals))
 	for _, t := range []time.Time{named, h.Until} {
 		if t.After(until) {
 			until = t
@@ -91,11 +88,8 @@ func (h hold) refuse(named, now time.Time, err error) hold {
 }
 
 // suspend returns the hold after GitHub has said that the installation is suspended.
-// If the hold is in force, the call was made at the same time as the one that led to
-// it, and that one says whether the installation is still suspended.
 func (h hold) suspend(now time.Time, err error) hold {
-	again := h.Why == Suspended && (h.Again || !now.Before(h.Until))
-	h.WaitError = WaitError{Why: Suspended, Until: now.Add(suspendedWait), Err: err, Again: again}
+	h.WaitError = WaitError{Why: Suspended, Until: now.Add(suspendedWait), Err: err}
 	return h
 }
 
@@ -119,9 +113,6 @@ type Allowances struct {
 	// the next, so no earlier one counts.
 	limits map[limitKey]githubapp.Limit
 	holds  map[int64]hold
-	// noRuns has each installation whose workflow runs the GitHub App may not read, once
-	// the log says so.
-	noRuns map[int64]bool
 }
 
 type limitKey struct {
@@ -131,7 +122,7 @@ type limitKey struct {
 
 // NewAllowances returns an Allowances that knows nothing yet, so that nothing waits.
 func NewAllowances() *Allowances {
-	return &Allowances{limits: map[limitKey]githubapp.Limit{}, holds: map[int64]hold{}, noRuns: map[int64]bool{}}
+	return &Allowances{limits: map[limitKey]githubapp.Limit{}, holds: map[int64]hold{}}
 }
 
 // Observe takes in how many calls GitHub says an installation has left. It is to be
@@ -142,9 +133,9 @@ func (a *Allowances) Observe(l githubapp.Limit) {
 	a.limits[limitKey{l.Installation, l.Resource}] = l
 }
 
-// Held says why no round and no look of an installation may call GitHub at present,
-// for the reason that holds the longest. It returns nil if they may.
-func (a *Allowances) Held(installation int64, now time.Time) *WaitError {
+// held says why no round of an installation may call GitHub at present, for the reason
+// that holds the longest. It returns nil if one may.
+func (a *Allowances) held(installation int64, now time.Time) *WaitError {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	w := WaitError{Until: now}
@@ -165,17 +156,17 @@ func (a *Allowances) Held(installation int64, now time.Time) *WaitError {
 	return &w
 }
 
-// Ask makes a call to GitHub as an installation, unless its rounds and looks have to
-// wait. An error that means that they have to is a *WaitError.
-func (a *Allowances) Ask(installation int64, now func() time.Time, call func() error) error {
-	if w := a.Held(installation, now()); w != nil {
+// ask makes a call to GitHub as an installation, unless its rounds have to wait. An error
+// that means that they have to is a *WaitError.
+func (a *Allowances) ask(installation int64, now func() time.Time, call func() error) error {
+	if w := a.held(installation, now()); w != nil {
 		return w
 	}
 	return a.note(installation, call(), now())
 }
 
 // note takes in what came of a call to GitHub, and returns its error. For a rate
-// limit or a suspension that is a *WaitError, and Held then gives one too.
+// limit or a suspension that is a *WaitError, and held then gives one too.
 func (a *Allowances) note(installation int64, err error, now time.Time) error {
 	until, limited := githubapp.RateLimitedUntil(err)
 	isSuspended := errors.Is(err, githubapp.ErrInstallationSuspended)
@@ -194,33 +185,12 @@ func (a *Allowances) note(installation int64, err error, now time.Time) error {
 	return &h.WaitError
 }
 
-// Passed notes that a stretch of calls has gone through with no refusal, so that the
+// passed notes that a stretch of calls has gone through with no refusal, so that the
 // next refusal is the first again.
-func (a *Allowances) Passed(installation int64, now time.Time) {
+func (a *Allowances) passed(installation int64, now time.Time) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if h, ok := a.holds[installation]; ok && !now.Before(h.Until) {
 		delete(a.holds, installation)
-	}
-}
-
-// newPermissions is the part of the install guide that says how the GitHub App gets a
-// permission that it lacks.
-const newPermissions = "https://pullcue.dev/docs/installation/maintenance/#new-permissions-after-an-upgrade"
-
-// ReportNoRuns logs that the GitHub App may not read the workflow runs of an
-// installation's account, once for each installation since the start. err is GitHub's
-// refusal, and attrs name the account or the repository.
-//
-// Either the GitHub App's registration lacks the permission, or it has it and an owner
-// of the account has yet to approve it. PullCue finds out the second nowhere else:
-// GitHub sends no webhook about a run without the permission, and no refusal either.
-func (a *Allowances) ReportNoRuns(log *slog.Logger, installation int64, err error, attrs ...any) {
-	a.mu.Lock()
-	said := a.noRuns[installation]
-	a.noRuns[installation] = true
-	a.mu.Unlock()
-	if !said {
-		log.Warn("the GitHub App lacks the Actions permission in an account, so nobody is told of a workflow that fails there after a merge; what to do is at "+newPermissions, append(attrs, "err", err)...)
 	}
 }

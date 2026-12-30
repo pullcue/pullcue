@@ -19,19 +19,19 @@ func TestMeaningOf(t *testing.T) {
 	for _, tt := range []struct {
 		name string
 		err  error
-		want Meaning
+		want meaning
 	}{
-		{"nothing", nil, Done},
-		{"not begun", ErrUnread, Unread},
-		{"a rate limit", a.note(7, limited, at(0)), Waits},
-		{"a query's rate limit", a.note(7, fmt.Errorf("x: %w", &githubapp.GraphQLError{Errors: []githubapp.GraphQLMessage{{Type: "RATE_LIMITED"}}}), at(0)), Waits},
-		{"suspended", a.note(7, &githubapp.Error{Status: 403, Message: "This installation has been suspended"}, at(0)), Waits},
-		{"uninstalled", a.note(7, fmt.Errorf("x: %w", githubapp.ErrInstallationGone), at(0)), Gone},
-		{"a 403 that names no limit", a.note(7, &githubapp.Error{Status: 403, Message: "Resource not accessible by integration"}, at(0)), Failed},
-		{"a 404", a.note(7, &githubapp.Error{Status: http.StatusNotFound}, at(0)), Failed},
-		{"a conflict of a pull request's record", fmt.Errorf("x: %w", records.ErrConflict), Failed},
+		{"nothing", nil, done},
+		{"not begun", errUnread, unread},
+		{"a rate limit", a.note(7, limited, at(0)), waits},
+		{"a query's rate limit", a.note(7, fmt.Errorf("x: %w", &githubapp.GraphQLError{Errors: []githubapp.GraphQLMessage{{Type: "RATE_LIMITED"}}}), at(0)), waits},
+		{"suspended", a.note(7, &githubapp.Error{Status: 403, Message: "This installation has been suspended"}, at(0)), waits},
+		{"uninstalled", a.note(7, fmt.Errorf("x: %w", githubapp.ErrInstallationGone), at(0)), gone},
+		{"a 403 that names no limit", a.note(7, &githubapp.Error{Status: 403, Message: "Resource not accessible by integration"}, at(0)), failed},
+		{"a 404", a.note(7, &githubapp.Error{Status: http.StatusNotFound}, at(0)), failed},
+		{"a conflict of a pull request's record", fmt.Errorf("x: %w", records.ErrConflict), failed},
 	} {
-		if got := MeaningOf(tt.err); got != tt.want {
+		if got := meaningOf(tt.err); got != tt.want {
 			t.Errorf("%s means %d, want %d", tt.name, got, tt.want)
 		}
 	}
@@ -44,10 +44,10 @@ func TestWaitOf(t *testing.T) {
 		errs []error
 		want *WaitError
 	}{
-		{"no wait", []error{nil, ErrUnread, errors.New("bad")}, nil},
+		{"no wait", []error{nil, errUnread, errors.New("bad")}, nil},
 		{"the last to end", []error{nil, early, fmt.Errorf("x: %w", late), early}, late},
 	} {
-		if got := WaitOf(tt.errs); got != tt.want {
+		if got := waitOf(tt.errs); got != tt.want {
 			t.Errorf("%s: %+v, want %+v", tt.name, got, tt.want)
 		}
 	}
@@ -66,13 +66,13 @@ func TestDeciding(t *testing.T) {
 	}{
 		{"all done", []error{nil, nil}, -1},
 		{"the first failure", []error{nil, bad, nil, bad}, 1},
-		{"a wait", []error{nil, nil, wait, ErrUnread}, 2},
-		{"a failure after a wait", []error{nil, wait, bad, ErrUnread}, 2},
-		{"a wait after one not begun", []error{ErrUnread, wait}, 1},
-		{"none begun", []error{ErrUnread, ErrUnread}, 0},
+		{"a wait", []error{nil, nil, wait, errUnread}, 2},
+		{"a failure after a wait", []error{nil, wait, bad, errUnread}, 2},
+		{"a wait after one not begun", []error{errUnread, wait}, 1},
+		{"none begun", []error{errUnread, errUnread}, 0},
 		{"uninstalled", []error{bad, wait, no, bad}, 2},
 	} {
-		if got := Deciding(tt.errs); got != tt.want {
+		if got := deciding(tt.errs); got != tt.want {
 			t.Errorf("%s: decided by %d, want %d", tt.name, got, tt.want)
 		}
 	}

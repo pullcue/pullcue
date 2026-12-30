@@ -233,7 +233,7 @@ func TestAComparisonUsesTheAllowance(t *testing.T) {
 					t.Errorf("asked %q, want %q", got, tt.calls)
 				}
 				f.wantLines("the comparison", notCompared)
-				if w := p.allowances.Held(7, f.now()); w == nil || w.Why != tt.why {
+				if w := p.allowances.held(7, f.now()); w == nil || w.Why != tt.why {
 					t.Errorf("the rounds wait for %+v, want the reason %v", w, tt.why)
 				}
 			})

@@ -117,7 +117,7 @@ func (r *round) make(ctx context.Context) ending {
 		e.err = fmt.Errorf("listing the repositories: %w", err)
 		return e
 	}
-	errs := Each(ctx, len(work), func(i int) error {
+	errs := each(ctx, len(work), func(i int) error {
 		if work[i].compared {
 			return nil
 		}
@@ -145,13 +145,13 @@ func (r *round) askForRuns(ctx context.Context, work []*subject, errs []error) {
 		}
 	}
 	slices.SortStableFunc(merged, func(a, b int) int { return work[a].last.answeredAt.Compare(work[b].last.answeredAt) })
-	for n, err := range Each(ctx, len(merged), func(n int) error { return r.bring(ctx, work[merged[n]], r.runsAfterMerge) }) {
+	for n, err := range each(ctx, len(merged), func(n int) error { return r.bring(ctx, work[merged[n]], r.runsAfterMerge) }) {
 		errs[merged[n]] = err
 	}
 }
 
 // ask is Allowances.Ask for the round's installation.
-func (r *round) ask(call func() error) error { return r.allowances.Ask(r.inst.ID, r.now, call) }
+func (r *round) ask(call func() error) error { return r.allowances.ask(r.inst.ID, r.now, call) }
 
 // work gives the pull requests to work on, the one that was updated first at the front:
 // those of the answer, and those that failed in the rounds before. One whose answer is
@@ -253,7 +253,7 @@ func (r *round) checkClaim(ctx context.Context) error {
 	err := r.db.CheckRound(ctx, r.record)
 	if errors.Is(err, records.ErrConflict) {
 		r.stop()
-		return ErrUnread
+		return errUnread
 	}
 	return err
 }
@@ -262,9 +262,9 @@ func (r *round) checkClaim(ctx context.Context) error {
 // merge commit. how is compare or runsAfterMerge.
 func (r *round) bring(ctx context.Context, s *subject, how func(context.Context, *subject, []any) error) error {
 	attrs := s.attrs(r.inst)
-	return Guard(ctx, r.log, attrs, func(ctx context.Context) error {
+	return guard(ctx, r.log, attrs, func(ctx context.Context) error {
 		err := how(ctx, s, attrs)
-		if err != nil && !errors.Is(err, ErrUnread) {
+		if err != nil && !errors.Is(err, errUnread) {
 			r.log.Debug("could not bring a pull request up to date", append(slices.Clip(attrs), "err", err)...)
 		}
 		return err
@@ -339,6 +339,13 @@ func (r *round) compare(ctx context.Context, s *subject, attrs []any) error {
 	return nil
 }
 
+// noActions is what the log says once if the GitHub App may not read the workflow runs of
+// an account. Either its registration lacks the permission, or it has it and an owner of
+// the account has yet to approve it. PullCue finds out the second nowhere else: GitHub
+// sends no webhook about a run without the permission, and no refusal either.
+const noActions = "the GitHub App lacks the Actions permission in an account, so nobody is told of a workflow that fails there after a merge; " +
+	"what to do is at https://pullcue.dev/docs/installation/maintenance/#new-permissions-after-an-upgrade"
+
 // runsAfterMerge handles each workflow run that failed on a pull request's merge commit
 // as its webhook would be. A run finishes without changing the pull request, so every
 // round asks, for as long as GitHub's search gives the pull request. If nothing has
@@ -369,8 +376,9 @@ func (r *round) runsAfterMerge(ctx context.Context, s *subject, attrs []any) err
 	})
 	switch {
 	case errors.Is(err, githubapp.ErrNoPermission):
-		r.noRuns.Store(true)
-		r.allowances.ReportNoRuns(r.log, r.inst.ID, err, about(r.inst)...)
+		if r.noRuns.CompareAndSwap(false, true) {
+			r.sayOnce("runs of "+records.InstallationID(r.inst.ID).String(), noActions, append(about(r.inst), "err", err)...)
+		}
 		return nil
 	case err != nil:
 		return fmt.Errorf("listing the workflow runs on the merge commit: %w", err)
@@ -463,7 +471,7 @@ func (r *round) note(ctx context.Context, e *ending, work []*subject, errs []err
 	stopped := ctx.Err() != nil
 	holds := slices.Clone(errs)
 	for i, s := range work {
-		if stopped || MeaningOf(errs[i]) != Failed {
+		if stopped || meaningOf(errs[i]) != failed {
 			continue
 		}
 		e.failed++
@@ -480,9 +488,9 @@ func (r *round) note(ctx context.Context, e *ending, work []*subject, errs []err
 			r.log.Error("PullCue could not bring a pull request up to date in 300 rounds and gives it up until it changes again, so what changed there may not have been told", attrs...)
 		}
 	}
-	if i := Deciding(holds); i >= 0 {
+	if i := deciding(holds); i >= 0 {
 		e.err = holds[i]
-		if MeaningOf(e.err) == Failed {
+		if meaningOf(e.err) == failed {
 			e.pr = work[i]
 		}
 	}
@@ -490,18 +498,18 @@ func (r *round) note(ctx context.Context, e *ending, work []*subject, errs []err
 
 // finish writes how a round ended, and logs it in one line.
 func (p *Poller) finish(ctx context.Context, r *round, e ending) {
-	writing, cancel := Unstopped(ctx)
+	writing, cancel := unstopped(ctx)
 	defer cancel()
 	finished := e.err == nil
 	err := p.db.EndRound(writing, r.record, finished, p.now())
 	attrs := append(about(r.inst), "since", e.since, "found", e.found, "passes", e.passes, "runs", e.runs, "failed", e.failed)
-	wait := WaitOf([]error{e.err})
+	wait := waitOf([]error{e.err})
 	if wait == nil {
 		delete(p.told, r.inst.ID)
 		// Only the search and the lists of a round are too few calls to show that the
 		// limit has room again.
 		if e.answered {
-			p.allowances.Passed(r.inst.ID, p.now())
+			p.allowances.passed(r.inst.ID, p.now())
 		}
 	}
 	switch {
@@ -517,7 +525,7 @@ func (p *Poller) finish(ctx context.Context, r *round, e ending) {
 		p.log.Info("a round of an account was cut short, because PullCue is shutting down; the first one after the next start does the rest", attrs...)
 	case wait != nil:
 		p.reportWait(r.inst, wait)
-	case MeaningOf(e.err) == Gone:
+	case meaningOf(e.err) == gone:
 		p.log.Info("a round of an account ended, because the GitHub App is not installed there any more", attrs...)
 	default:
 		if e.pr != nil {

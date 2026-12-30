@@ -1348,8 +1348,8 @@ func TestTheCoverMeetsARateLimit(t *testing.T) {
 				asked++
 			}
 		}
-		if asked == 0 || asked > AtOnce {
-			t.Errorf("asked %d times who covers the repository, want no more than the %d at once", asked, AtOnce)
+		if asked == 0 || asked > atOnce {
+			t.Errorf("asked %d times who covers the repository, want no more than the %d at once", asked, atOnce)
 		}
 		f.wantPasses("the limit")
 		f.wantFailing("the limit")
@@ -1411,8 +1411,8 @@ func TestTwoCopies(t *testing.T) {
 		if got := len(f.gh.Reads()); got != 40 {
 			t.Errorf("%d pull requests were read, want each of the 40 once", got)
 		}
-		if f.gh.Most != AtOnce {
-			t.Errorf("%d were read at once, want %d", f.gh.Most, AtOnce)
+		if f.gh.Most != atOnce {
+			t.Errorf("%d were read at once, want %d", f.gh.Most, atOnce)
 		}
 		if got := f.entries(); len(got) != 40 {
 			t.Errorf("queued %d, want 40", len(got))
@@ -1701,7 +1701,7 @@ func TestTheWaitsGrow(t *testing.T) {
 			}
 			f.run(p)
 			until := f.now()
-			if w := p.allowances.Held(7, f.now()); w != nil {
+			if w := p.allowances.held(7, f.now()); w != nil {
 				until = w.Until
 			}
 			if got := until.Sub(f.now()); got != time.Duration(tt.waits)*time.Minute {

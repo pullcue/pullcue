@@ -363,7 +363,7 @@ func TestARequestForRunsThatEndsTheRound(t *testing.T) {
 						asked++
 					}
 				}
-				if asked > 6+2*AtOnce {
+				if asked > 6+2*atOnce {
 					t.Errorf("asked %d times for runs, want none begun after the end", asked)
 				}
 				f.wantFailing("the end")
@@ -434,12 +434,10 @@ func TestWithoutTheActionsPermission(t *testing.T) {
 					asked++
 				}
 			}
-			if asked == 0 || asked > AtOnce {
-				t.Errorf("asked %d times for runs, want no more than the %d at once", asked, AtOnce)
+			if asked == 0 || asked > atOnce {
+				t.Errorf("asked %d times for runs, want no more than the %d at once", asked, atOnce)
 			}
 		}
-		// A look at a repository of the account says it no second time.
-		p.allowances.ReportNoRuns(p.log, 7, githubapp.ErrNoPermission)
 		f.wantFailing("the rounds")
 		f.wantLines("the rounds", doneLine, noRunsLine)
 		f.gh.Before = nil

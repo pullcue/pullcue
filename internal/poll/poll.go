@@ -95,8 +95,8 @@ type Poller struct {
 	id string
 
 	// told is the wait that was last logged for each installation, by its ID, and said has
-	// the records of rounds of which sayOnce has logged something. Only Run, which does not
-	// overlap with itself, uses them.
+	// the keys of what sayOnce has logged. Only Run, which does not overlap with itself,
+	// uses them, and one goroutine at a time.
 	told map[int64]WaitError
 	said map[string]bool
 
@@ -278,7 +278,7 @@ func (p *Poller) rounds(ctx context.Context, served []githubapp.Installation) ([
 // claimed.
 func (p *Poller) turn(ctx context.Context, inst githubapp.Installation, last records.Rounds) error {
 	now := p.now()
-	w := p.allowances.Held(inst.ID, now)
+	w := p.allowances.held(inst.ID, now)
 	if w == nil && inst.Suspended() {
 		w = &WaitError{Why: Suspended, Until: now.Add(Interval)}
 	}
@@ -321,7 +321,7 @@ func (p *Poller) whileClaimed(ctx context.Context, claim records.Rounds, work fu
 // claim claims a round. A stop does not cut the write short, because a claim that was
 // made and not known of would keep every copy away until it lapses.
 func (p *Poller) claim(ctx context.Context, last records.Rounds, now time.Time) (records.Rounds, bool, error) {
-	ctx, cancel := Unstopped(ctx)
+	ctx, cancel := unstopped(ctx)
 	defer cancel()
 	return p.db.ClaimRound(ctx, last, p.id, now)
 }
