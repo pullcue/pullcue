@@ -679,10 +679,6 @@ func TestAnOutageOfReads(t *testing.T) {
 		if l := o.waiting(100); len(l.LeftOut) != 0 || l.PRFails != 0 || l.Fails < 10 {
 			t.Errorf("the record is %+v, want the failures of the look and none of a pull request", l)
 		}
-		warned := o.logged.lines("WARN")
-		if last := warned[len(warned)-1]; strings.Contains(last, "pr=") {
-			t.Errorf("logged %q, want no pull request blamed", last)
-		}
 		o.gh.before = nil
 		o.gh.made()
 		o.until(at(30 + 4*60))
@@ -717,6 +713,90 @@ func TestALastTryInAnOutageOfReads(t *testing.T) {
 			t.Errorf("ERROR lines %q, want the one for the pull request", got)
 		}
 	})
+}
+
+// The only pull request of a repository fails each time. It is never left out, because
+// nothing says that it is to blame, and the log names it all the same.
+func TestTheOnlyPullRequestAlwaysFails(t *testing.T) {
+	inOutage(t, store.NewMemory(), func(o *outage) {
+		o.gh.repo(100).many(1, at(0), 0)
+		o.gh.failOn(1)
+		o.until(at(30))
+		o.missed(7, 100, at(0))
+		o.everyMinute(o.copyOf(), at(2*24*60))
+		o.wantLooked(100)
+		warned, failed := o.logged.lines("WARN"), o.logged.lines("ERROR")
+		if len(warned) != 99 || len(failed) != 1 || !strings.Contains(failed[0], "is given up") {
+			t.Errorf("%d WARN lines and the ERROR lines %q, want 99 failures and the look given up", len(warned), failed)
+		}
+		for _, line := range append(warned, failed...) {
+			if !strings.Contains(line, " pr=1 ") {
+				t.Errorf("logged %q, want the pull request named", line)
+			}
+		}
+	})
+}
+
+// What ends a look at the first list ends it at the second as well.
+func TestTheSecondList(t *testing.T) {
+	const prs = 150
+	// The first list's work is done, up to the last pull request on it.
+	first := at(0).Add((prs - 1) * time.Second)
+	for _, tt := range []struct {
+		name string
+		// during runs at the read of the one pull request that the second list has.
+		during func(o *outage) error
+		looks  func(l records.Look) bool
+		line   string
+	}{
+		{"a failure", func(*outage) error { return errBad },
+			func(l records.Look) bool {
+				return l.Fails == 1 && l.FailedPR == prs && l.PRFails == 1 && l.Mark.Equal(first)
+			}, "failed; trying again later"},
+		{"a rate limit", func(*outage) error { return refusedLimit(at(50)) },
+			func(l records.Look) bool { return l.Fails == 0 && l.Mark.Equal(first) }, "GitHub's rate limit is reached"},
+		{"an addition", func(o *outage) error { o.missed(7, 100, at(29)); return nil },
+			func(l records.Look) bool { return l.Fails == 0 && l.NewestMissed.Equal(at(29)) }, "missed more webhooks while PullCue looked at it"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			inOutage(t, store.NewMemory(), func(o *outage) {
+				r := o.gh.repo(100)
+				r.many(prs, at(0), time.Second)
+				lists := 0
+				o.gh.before = func(op string, _ int64, n int) error {
+					o.gh.mu.Lock()
+					if op == "list" {
+						lists++
+					}
+					if lists == 2 && op == "list" {
+						// It has changed since the first list, so the second has it.
+						r.updated[prs] = at(30)
+					}
+					second := lists == 2 && op == "read"
+					o.gh.mu.Unlock()
+					if second && n == prs {
+						return tt.during(o)
+					}
+					return nil
+				}
+				o.until(at(30))
+				o.missed(7, 100, at(0))
+				k := o.copyOf()
+				o.run(k)
+				if l := o.waiting(100); !tt.looks(l) {
+					t.Errorf("the record is %+v", l)
+				}
+				lines := append(o.logged.lines("INFO"), o.logged.lines("WARN")...)
+				if len(lines) != 1 || !strings.Contains(lines[0], tt.line) || !strings.Contains(lines[0], fmt.Sprintf("pull_requests=%d", prs)) {
+					t.Errorf("logged %q, want one line with %q", lines, tt.line)
+				}
+				o.gh.before = nil
+				o.until(at(51))
+				o.run(k)
+				o.wantLooked(100)
+			})
+		})
+	}
 }
 
 // Others that were read in an earlier hundred of the same look count, so the failure of

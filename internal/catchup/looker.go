@@ -241,10 +241,11 @@ type ending struct {
 	// wait is why and until when the installation's looks wait, or nil if the look met
 	// nothing of the kind. A look that failed can have met it as well.
 	wait *waitError
-	// err is what failed, and pr the number of the pull request that the failure counts
-	// against, or zero if it counts against none.
-	err error
-	pr  int
+	// err is what failed, and pr the number of the pull request whose work it was, or
+	// zero if it was none's. counts is whether the failure counts against it.
+	err    error
+	pr     int
+	counts bool
 }
 
 // after returns the ending of a look that an error stopped, or that a stop cut short.
@@ -313,8 +314,9 @@ func (k *Looker) look(ctx context.Context, l records.Look) (records.Look, ending
 	t.owner, t.name, _ = strings.Cut(repo.FullName, "/")
 
 	since := l.Mark
-	// A second list finds what a long first one missed, and a third would find little
-	// more, because the second reaches back a few minutes only.
+	// A second list finds what a long first one missed. It reaches back as far as the
+	// first one's work took, so it can be long too, but only a pull request that moves
+	// during both is in neither.
 	for range 2 {
 		// The time from before the first page is asked for, because a pull request that is
 		// updated after that can be missing.
@@ -413,8 +415,8 @@ func (k *Looker) batch(ctx context.Context, t target, l records.Look, e ending, 
 	}
 	if i := deciding(errs); i >= 0 {
 		e = e.after(ctx, errs[i])
-		if e.how == endedFailed && blames(prs[i].Number, e.read) {
-			e.pr = prs[i].Number
+		if e.how == endedFailed {
+			e.pr, e.counts = prs[i].Number, blames(prs[i].Number, e.read)
 		}
 		return l, e, false
 	}
@@ -516,7 +518,11 @@ func (k *Looker) finish(ctx context.Context, l records.Look, e ending) {
 			break
 		}
 		wait = waiting(l.Fails + 1)
-		err = k.db.FailLook(ctx, l, e.pr, k.now().Add(wait))
+		against := 0
+		if e.counts {
+			against = e.pr
+		}
+		err = k.db.FailLook(ctx, l, against, k.now().Add(wait))
 	default:
 		// Until when GitHub allows no more calls is kept in memory, and every copy
 		// finds it out by itself.
@@ -565,6 +571,9 @@ func (k *Looker) report(l records.Look, e ending, wait time.Duration) {
 	case endedOld:
 		k.log.Error("the look at a repository is given up after 4 days, so what changed there may not have been told", append(repo, "since", e.since)...)
 	case endedOften:
+		if e.pr != 0 {
+			repo = append(repo, "pr", e.pr)
+		}
 		k.log.Error("the look at a repository is given up after it failed 100 times in a row, so what changed there may not have been told", append(repo, "since", e.since, "err", e.err)...)
 	}
 }
