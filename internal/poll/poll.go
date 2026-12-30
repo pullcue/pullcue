@@ -1,12 +1,13 @@
 // Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Package poll asks GitHub which pull requests changed. Every 5 minutes, and once at
-// each start, a Poller makes a round of each installation: it searches GitHub for the
-// pull requests of the installation's account that were updated in the last 24 hours,
-// compares each with the record of it, and makes a pass over those that differ. So what
-// a webhook would have told is told a few minutes later if the webhook never came. The
-// 24 hours count back from the last round that finished, which makes good an outage too.
+// Package poll asks GitHub which pull requests changed. Every 5 minutes, and at a start
+// unless one began less than 4 minutes before, a Poller makes a round of each
+// installation: it searches GitHub for the pull requests of the installation's account
+// that were updated in the last 24 hours, compares each with the record of it, and makes
+// a pass over those that differ. So what a webhook would have told is told a few minutes
+// later if the webhook never came. The 24 hours count back from the start of the last
+// round that finished, which makes good an outage too.
 //
 // A round also asks for the workflow runs on the merge commit of each pull request that
 // has merged, because a run that fails there changes nothing of the pull request.
