@@ -318,14 +318,14 @@ func (p *Poller) remembered(ref records.PRRef, a answer) bool {
 
 // emptyMemory forgets the answers that led to nothing once an hour. A pull request's
 // record can come to need a pass while GitHub's answer stays as it is, and is then
-// found within the hour. The merges that no round has asked about for an hour go too:
-// GitHub's answers do not have them any more, or the installation is gone.
+// found within the hour. The merges that no round has found for an hour go too: GitHub's
+// answers do not have them any more, or the installation is gone.
 func (p *Poller) emptyMemory() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if now := p.now(); now.Sub(p.since) >= rememberFor {
 		clear(p.nothing)
-		maps.DeleteFunc(p.merges, func(_ records.PRRef, m merge) bool { return now.Sub(m.askedAt) >= rememberFor })
+		maps.DeleteFunc(p.merges, func(_ records.PRRef, m merge) bool { return now.Sub(m.foundAt) >= rememberFor })
 		p.since = now
 	}
 }
@@ -335,22 +335,35 @@ func (p *Poller) emptyMemory() {
 type merge struct {
 	// sha is the commit as which it merged.
 	sha string
-	// etag is that of GitHub's last answer about the runs on that commit, once each of
-	// them has been handled. It is empty before that.
+	// foundAt is when a round last found it in GitHub's answer.
+	foundAt time.Time
+	// answeredAt is when GitHub last answered a request for the runs on that commit, or
+	// zero if it has not.
+	answeredAt time.Time
+	// etag is that of the last answer, once each of its runs has been handled. It is empty
+	// before that.
 	etag string
-	// askedAt is when a round last had its turn at the runs.
-	askedAt time.Time
 }
 
-// asks notes that a round has its turn at the workflow runs on a pull request's merge
-// commit, and gives the ETag to ask for them with.
-func (p *Poller) asks(ref records.PRRef, sha string) (etag string) {
+// foundMerged notes that a round has found a merged pull request, and gives what is in
+// memory of it.
+func (p *Poller) foundMerged(ref records.PRRef, sha string) merge {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	m := p.merges[ref]
-	m.sha, m.askedAt = sha, p.now()
+	m.sha, m.foundAt = sha, p.now()
 	p.merges[ref] = m
-	return m.etag
+	return m
+}
+
+// answered notes that GitHub has answered a request for the workflow runs on a merge
+// commit.
+func (p *Poller) answered(ref records.PRRef) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	m := p.merges[ref]
+	m.answeredAt = p.now()
+	p.merges[ref] = m
 }
 
 // handled notes that every run of an answer has been handled.
@@ -362,7 +375,7 @@ func (p *Poller) handled(ref records.PRRef, etag string) {
 	p.merges[ref] = m
 }
 
-// mergedAs gives the merge commit of a pull request that a round has asked about, or
+// mergedAs gives the merge commit of a pull request that a round has found merged, or
 // nothing.
 func (p *Poller) mergedAs(ref records.PRRef) (sha string) {
 	p.mu.Lock()

@@ -43,6 +43,8 @@ type ending struct {
 	// were brought up to date. runs is how many workflow runs that failed after a merge
 	// PullCue had not known of.
 	found, passes, runs int
+	// answered is whether GitHub answered for a pass, or a request for workflow runs.
+	answered bool
 	// failed counts the pull requests that failed.
 	failed int
 	// err is what kept the round from finishing, or nil if it finished. pr is the pull
@@ -68,6 +70,10 @@ type subject struct {
 	// mergeSHA is the commit as which it has merged, once that is known. It is empty for
 	// one that has not merged, or that PullCue has no record of.
 	mergeSHA string
+	// last is what is in memory of the merge.
+	last merge
+	// answered is whether GitHub answered the request for the runs on that commit.
+	answered bool
 	// runs is how many of the runs that failed on that commit PullCue had not known of.
 	runs int
 }
@@ -111,12 +117,37 @@ func (r *round) make(ctx context.Context) ending {
 		e.err = fmt.Errorf("listing the repositories: %w", err)
 		return e
 	}
-	errs := Each(ctx, len(work), func(i int) error { return r.bring(ctx, work[i]) })
+	errs := Each(ctx, len(work), func(i int) error {
+		if work[i].compared {
+			return nil
+		}
+		return r.bring(ctx, work[i], r.compare)
+	})
+	r.askForRuns(ctx, work, errs)
 	r.note(ctx, &e, work, errs)
 	if e.err == nil {
 		e.err = searched
 	}
 	return e
+}
+
+// askForRuns asks for the workflow runs after each merge, once every pass has had its
+// turn. GitHub may refuse some of what can be hundreds of requests, and that must not keep
+// the round from its passes. The merge whose runs GitHub gave the longest ago comes first,
+// after those whose runs it has not given, so rounds that are cut short get to them all.
+// errs is what came of the passes, and a failure here goes in its place.
+func (r *round) askForRuns(ctx context.Context, work []*subject, errs []error) {
+	var merged []int
+	for i, s := range work {
+		if errs[i] == nil && s.mergeSHA != "" {
+			s.last = r.foundMerged(s.ref, s.mergeSHA)
+			merged = append(merged, i)
+		}
+	}
+	slices.SortStableFunc(merged, func(a, b int) int { return work[a].last.answeredAt.Compare(work[b].last.answeredAt) })
+	for n, err := range Each(ctx, len(merged), func(n int) error { return r.bring(ctx, work[merged[n]], r.runsAfterMerge) }) {
+		errs[merged[n]] = err
+	}
 }
 
 // ask is Allowances.Ask for the round's installation.
@@ -219,18 +250,12 @@ func (r *round) checkClaim(ctx context.Context) error {
 	return err
 }
 
-// bring brings PullCue up to date with a pull request, and then with the workflow runs
-// on its merge commit.
-func (r *round) bring(ctx context.Context, s *subject) error {
+// bring brings PullCue up to date with a pull request, or with the workflow runs on its
+// merge commit. how is compare or runsAfterMerge.
+func (r *round) bring(ctx context.Context, s *subject, how func(context.Context, *subject, []any) error) error {
 	attrs := s.attrs(r.inst)
 	return Guard(ctx, r.log, attrs, func(ctx context.Context) error {
-		var err error
-		if !s.compared {
-			err = r.compare(ctx, s, attrs)
-		}
-		if err == nil && s.mergeSHA != "" {
-			err = r.runsAfterMerge(ctx, s, attrs)
-		}
+		err := how(ctx, s, attrs)
 		if err != nil && !errors.Is(err, ErrUnread) {
 			r.log.Debug("could not bring a pull request up to date", append(slices.Clip(attrs), "err", err)...)
 		}
@@ -308,25 +333,26 @@ func (r *round) compare(ctx context.Context, s *subject, attrs []any) error {
 
 // runsAfterMerge handles each workflow run that failed on a pull request's merge commit
 // as its webhook would be. A run finishes without changing the pull request, so every
-// round asks, for as long as GitHub's search gives the pull request. GitHub counts no
-// request to which nothing has changed since the last answer.
+// round asks, for as long as GitHub's search gives the pull request. If nothing has
+// changed since the last answer, GitHub does not count the request against the hourly
+// limit. Whether it counts it against the limit for a minute is not known.
 //
 // Which runs count is for the pass to say. It tells of none twice, so a run can be
 // handled in many rounds. That happens about once an hour, because an ETag holds no
-// longer than the token that it came with.
+// longer than the token that it came with, and in every round on a commit with more than
+// 100 runs, whose answer has no ETag.
 //
 // Without the permission to read the runs the pull request is done all the same. GitHub
 // counts what it refuses, so the round then asks about no other, and the next round
 // finds out whether an owner has approved the permission.
 func (r *round) runsAfterMerge(ctx context.Context, s *subject, attrs []any) error {
-	etag := r.asks(s.ref, s.mergeSHA)
 	if r.noRuns.Load() {
 		return nil
 	}
 	var answer githubapp.FinishedRuns
 	var found bool
 	err := r.ask(func() (err error) {
-		answer, found, err = r.github.FinishedRuns(ctx, r.inst.ID, s.Owner, s.Name, s.mergeSHA, etag)
+		answer, found, err = r.github.FinishedRuns(ctx, r.inst.ID, s.Owner, s.Name, s.mergeSHA, s.last.etag)
 		return err
 	})
 	switch {
@@ -336,6 +362,10 @@ func (r *round) runsAfterMerge(ctx context.Context, s *subject, attrs []any) err
 		return nil
 	case err != nil:
 		return fmt.Errorf("listing the workflow runs on the merge commit: %w", err)
+	}
+	s.answered = true
+	r.answered(s.ref)
+	switch {
 	case !found:
 		r.log.Debug("GitHub shows no repository when asked for its workflow runs", attrs...)
 		return nil
@@ -412,6 +442,7 @@ func (r *round) note(ctx context.Context, e *ending, work []*subject, errs []err
 			e.passes++
 		}
 		e.runs += s.runs
+		e.answered = e.answered || s.passed || s.answered
 	}
 	stopped := ctx.Err() != nil
 	holds := slices.Clone(errs)
@@ -451,9 +482,9 @@ func (p *Poller) finish(ctx context.Context, r *round, e ending) {
 	wait := WaitOf([]error{e.err})
 	if wait == nil {
 		delete(p.told, r.inst.ID)
-		// A round without a pass makes a call or two, which does not show that the limit
-		// has room again.
-		if e.passes > 0 {
+		// Only the search and the lists of a round are too few calls to show that the
+		// limit has room again.
+		if e.answered {
 			p.allowances.Passed(r.inst.ID, p.now())
 		}
 	}

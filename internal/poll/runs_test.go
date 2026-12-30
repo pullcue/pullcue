@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -589,4 +590,135 @@ func (s *writesOf) Put(ctx context.Context, r store.Record) (store.Version, erro
 func (s *writesOf) Create(ctx context.Context, r store.Record) (store.Version, error) {
 	s.note(r.Key)
 	return s.Memory.Create(ctx, r)
+}
+
+// refuseRunsAfter has GitHub refuse each request for runs after the first so many of a
+// round. It returns the commits whose runs it gives meanwhile.
+func (f *fixture) refuseRunsAfter(many int) (given map[string]bool) {
+	var mu sync.Mutex
+	n := 0
+	given = map[string]bool{}
+	f.gh.Before = func(op string, _ int64, _ int) error {
+		time.Sleep(time.Second)
+		mu.Lock()
+		defer mu.Unlock()
+		if op == "search" {
+			n = 0
+		}
+		rest, ok := strings.CutPrefix(op, "runs ")
+		if !ok {
+			return nil
+		}
+		if n++; n > many {
+			return githubtest.RefusedLimit(f.now())
+		}
+		sha, _, _ := strings.Cut(rest, " ")
+		given[sha] = true
+		return nil
+	}
+	return given
+}
+
+// GitHub refuses most of a round's requests for runs, round after round. Each round makes
+// its passes all the same, and the merges whose runs were asked for the longest ago come
+// first, so all of them get their turn.
+func TestRunsDoNotHoldUpThePasses(t *testing.T) {
+	const many = 40
+	inBubble(t, func(f *fixture) {
+		r := f.repo(100)
+		p := f.begin()
+		var numbers []int
+		for n := range many {
+			numbers = append(numbers, n+1)
+		}
+		f.known(p, r, numbers...)
+		f.run(p)
+		given := f.refuseRunsAfter(10)
+		rounds := 0
+		for m := 15; m <= 180; m += 5 {
+			r.Put(at(m-1), open(100+m))
+			f.until(at(m))
+			f.gh.Made()
+			f.made = nil
+			f.run(p)
+			if !slices.Contains(f.gh.Made(), "search") {
+				continue // The round waits.
+			}
+			if !slices.ContainsFunc(f.made, func(s string) bool { return strings.HasPrefix(s, fmt.Sprintf("r100#%d ", 100+m)) }) {
+				t.Errorf("minute %d: passes %q, want one over the new pull request", m, f.made)
+			}
+			if rounds++; rounds%5 != 0 {
+				continue
+			}
+			// Four rounds can give a few twice, because several are asked for at once.
+			if len(given) != many {
+				t.Errorf("minute %d: GitHub gave the runs of %d merges in 5 rounds, want all %d", m, len(given), many)
+			}
+			clear(given)
+		}
+		if rounds < 10 {
+			t.Errorf("made %d rounds, want more", rounds)
+		}
+	})
+}
+
+// A copy that has just started knows no merge. The passes of its first round come first
+// too.
+func TestRunsDoNotHoldUpThePassesOfANewCopy(t *testing.T) {
+	inBubble(t, func(f *fixture) {
+		r := f.repo(100)
+		p := f.begin()
+		var numbers []int
+		for n := range 20 {
+			numbers = append(numbers, n+1)
+		}
+		f.known(p, r, numbers...)
+		f.run(p)
+		f.refuseRunsAfter(0)
+		r.Put(at(14), open(99))
+		f.until(at(15))
+		f.made = nil
+		f.run(f.copyOf())
+		f.wantPasses("the round", "r100#99 17 10:10")
+	})
+}
+
+// A round whose requests for runs all go through shows that GitHub's limit has room, so
+// the next refusal is the first again. A round that only searches does not.
+func TestWhatShowsThatTheLimitHasRoom(t *testing.T) {
+	for name, tt := range map[string]struct {
+		merged []int
+		until  string
+	}{
+		"requests for runs": {[]int{1}, "10:26"},
+		"only the search":   {nil, "10:27"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			inBubble(t, func(f *fixture) {
+				r := f.repo(100)
+				p := f.begin()
+				f.known(p, r, tt.merged...)
+				refuse := func(m int) {
+					f.gh.Before = func(op string, _ int64, _ int) error {
+						if op == "search" {
+							return githubtest.RefusedLimit(f.now())
+						}
+						return nil
+					}
+					f.until(at(m))
+					f.run(p)
+					f.gh.Before = nil
+				}
+				f.run(p)
+				refuse(15)
+				f.until(at(20))
+				f.run(p)
+				f.mu.Lock()
+				f.logged.Reset()
+				f.mu.Unlock()
+				refuse(25)
+				f.wantLines("the second refusal", limitLine+"2026-12-17T"+tt.until+":00.000Z err=")
+			})
+		})
+	}
 }
