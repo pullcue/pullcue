@@ -1336,21 +1336,23 @@ func TestTimeIsUp(t *testing.T) {
 // A platform that takes nothing for as long as the job lasts is blamed.
 func TestNoAnswerUntilTimeIsUp(t *testing.T) {
 	g := newRig(t, nil)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
-	defer cancel()
-	g.d.Sender = silent{g.fake}
+	ctx, cancel := context.WithCancel(context.Background())
+	g.d.Sender = silent{g.fake, cancel}
 	it := forPerson(change(5, nil), records.Entry{Event: records.EventReviewsComplete}, nil)
 	if res := g.d.Handle(ctx, queue.Job{Destination: octocatDMs, Items: []queue.Item{it}}); !res.Again || res.Err != nil || res.Why == "" {
 		t.Errorf("the result is %+v", res)
 	}
 }
 
-// silent answers no DM.
-type silent struct{ chat.Sender }
+// silent answers no DM before a job's time is up.
+type silent struct {
+	chat.Sender
+	cancel func()
+}
 
-func (silent) DM(ctx context.Context, _ chat.User, _ chat.Message) (chat.MessageRef, error) {
-	<-ctx.Done()
-	return "", ctx.Err()
+func (s silent) DM(context.Context, chat.User, chat.Message) (chat.MessageRef, error) {
+	s.cancel()
+	return "", context.DeadlineExceeded
 }
 
 // cutOff ends a job's time once it has edited a post.
