@@ -165,6 +165,7 @@ func (r *round) covered(ctx context.Context, work []*subject) ([]*subject, error
 	}); err != nil {
 		return nil, err
 	}
+	r.forget(r.record.Installation, covers)
 	return slices.DeleteFunc(work, func(s *subject) bool {
 		if !covers[s.RepositoryID] && s.failing {
 			r.record.NoteSuccess(s.ref)
@@ -176,14 +177,18 @@ func (r *round) covered(ctx context.Context, work []*subject) ([]*subject, error
 // bring compares a pull request with its record, and makes a pass over it if they
 // differ. The record is read when it is the pull request's turn, so that a pass that a
 // webhook has led to meanwhile counts. No pass begins once the claim is lost.
+//
+// A repository can leave an installation on selected repositories after the round listed
+// them, and what is stored of it is then deleted. So for a pull request with no record
+// GitHub is asked once more whether its repository is covered.
 func (r *round) bring(ctx context.Context, s *subject) error {
 	attrs := s.attrs(r.inst)
 	return Guard(ctx, r.log, attrs, func(ctx context.Context) error {
+		old, known, err := r.db.PR(ctx, s.ref)
+		if err != nil {
+			return err
+		}
 		if !s.failing {
-			old, known, err := r.db.PR(ctx, s.ref)
-			if err != nil {
-				return err
-			}
 			if !differs(s.FoundPullRequest, old, known, r.record.FinishedStart) {
 				r.remember(s.ref, answerOf(s.FoundPullRequest))
 				return nil
@@ -194,7 +199,16 @@ func (r *round) bring(ctx context.Context, s *subject) error {
 				s.happened = s.UpdatedAt
 			}
 		}
-		err := r.db.CheckRound(ctx, r.record)
+		if !known && r.inst.RepositorySelection == selected {
+			inst, covered, err := r.github.RepositoryInstallationByID(ctx, s.RepositoryID)
+			if err != nil {
+				return fmt.Errorf("asking whether the installation covers the repository: %w", err)
+			}
+			if !covered || inst.ID != r.inst.ID {
+				return nil
+			}
+		}
+		err = r.db.CheckRound(ctx, r.record)
 		if errors.Is(err, records.ErrConflict) {
 			r.stop()
 			return ErrUnread

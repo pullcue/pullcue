@@ -116,8 +116,8 @@ type hub struct {
 	// pause is how long a read takes.
 	pause func()
 	// takenOut is whether the repository has been taken out of the installation, and
-	// asked how often GitHub was asked. The repository is public, so the installation
-	// can read it all the same.
+	// asked how often anything but a round asked GitHub. The repository is public, so the
+	// installation can read it all the same.
 	takenOut bool
 	asked    int
 	// searches is how often GitHub was asked what changed, and behind whether its search
@@ -126,10 +126,24 @@ type hub struct {
 	behind   bool
 }
 
+// roundsHub is GitHub for the rounds, whose questions about who covers the repository
+// asked does not count.
+type roundsHub struct{ *hub }
+
+func (h roundsHub) RepositoryInstallationByID(ctx context.Context, id int64) (githubapp.Installation, bool, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.covers(ctx, id)
+}
+
 func (h *hub) RepositoryInstallationByID(ctx context.Context, id int64) (githubapp.Installation, bool, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.asked++
+	return h.covers(ctx, id)
+}
+
+func (h *hub) covers(ctx context.Context, id int64) (githubapp.Installation, bool, error) {
 	if id != wholeRepository || h.takenOut {
 		return githubapp.Installation{}, false, ctx.Err()
 	}
@@ -383,7 +397,7 @@ func (s *site) start(name string, p parts) *replica {
 		Channels: SlackDelivery, Wake: worker.Wake, Now: time.Now, Log: log})
 	allowances := poll.NewAllowances()
 	looker := catchup.NewLooker(catchup.LookerDeps{Records: s.db, GitHub: s.hub, Passes: passes, Allowances: allowances, Now: time.Now, Log: log})
-	poller := poll.NewPoller(poll.Deps{Records: s.db, GitHub: s.hub, Passes: passes, Allowances: allowances, App: 1, Now: time.Now, Log: log})
+	poller := poll.NewPoller(poll.Deps{Records: s.db, GitHub: roundsHub{s.hub}, Passes: passes, Allowances: allowances, App: 1, Now: time.Now, Log: log})
 	ctx, cancel := context.WithCancel(context.Background())
 	var running sync.WaitGroup
 	if !p.noWorker {

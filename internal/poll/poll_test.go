@@ -844,6 +844,105 @@ func TestAnUncoveredRepository(t *testing.T) {
 	})
 }
 
+// leave takes a repository out of the installation, and deletes what is stored of its
+// pull requests as the webhook that says so does.
+func (f *fixture) leave(id int64) {
+	f.gh.Mu.Lock()
+	f.gh.Covers[id] = 0
+	f.gh.Mu.Unlock()
+	if err := f.db.DeleteRepository(ctx, 7, records.RepositoryID(id)); err != nil {
+		f.Error(err)
+	}
+}
+
+// A repository leaves after the round has listed those that are covered. The passes in
+// hand end, and no other of its pull requests is taken for a new one, nor is one that
+// failed before.
+func TestARepositoryThatLeavesDuringARound(t *testing.T) {
+	inBubble(t, func(f *fixture) {
+		f.gh.Accounts[0].RepositorySelection = selected
+		r := f.repo(100)
+		p := f.begin()
+		r.Put(at(4), open(9))
+		f.gh.FailOn(9)
+		f.run(p)
+		f.wantPasses("the first round", "r100#9 17 10:00")
+		f.wantFailing("the first round", "#9 1")
+
+		r.Many(8, at(6), time.Second)
+		r.Put(at(8), open(9))
+		f.gh.Takes = time.Second
+		var once sync.Once
+		f.gh.Before = func(op string, _ int64, _ int) error {
+			if op == "read" {
+				once.Do(func() { time.AfterFunc(500*time.Millisecond, func() { f.leave(100) }) })
+			}
+			return nil
+		}
+		f.until(at(10))
+		f.run(p)
+		f.wantPasses("the round", "r100#1 17 10:00", "r100#2 17 10:00", "r100#3 17 10:00", "r100#4 17 10:00")
+		f.wantFailing("the round")
+		f.wantFinished("the round", at(10))
+	})
+}
+
+// If GitHub does not say whether a new pull request's repository is covered, there is no
+// pass, and the next round asks again.
+func TestTheCoverCannotBeRead(t *testing.T) {
+	inBubble(t, func(f *fixture) {
+		f.gh.Accounts[0].RepositorySelection = selected
+		f.repo(100).Put(at(1), open(1))
+		p := f.begin()
+		f.gh.Before = func(op string, _ int64, _ int) error {
+			if op == "installation" {
+				return githubtest.ErrBad
+			}
+			return nil
+		}
+		f.wantLines("the start", beginsLine)
+		f.run(p)
+		f.wantPasses("the first round")
+		f.wantFailing("the first round", "#1 1")
+		f.wantLines("the first round", unfinished)
+		f.gh.Before = nil
+		f.until(at(10))
+		f.run(p)
+		f.wantPasses("the next round", "r100#1 17 10:00")
+		f.wantFinished("the next round", at(10))
+	})
+}
+
+// A repository leaves and comes back within the hour. Its records are gone, so the next
+// round compares its pull requests again, although GitHub's answers are the same.
+func TestARepositoryThatComesBack(t *testing.T) {
+	inBubble(t, func(f *fixture) {
+		f.gh.Accounts[0].RepositorySelection = selected
+		stays, r := f.repo(200), f.repo(100)
+		p := f.begin()
+		stays.Put(at(3), open(1))
+		stays.Put(at(3), open(2))
+		r.Put(at(4), open(3))
+		f.run(p)
+		f.until(at(10))
+		f.run(p)
+		f.wantPasses("before", "r100#3 17 10:00", "r200#1 17 10:00", "r200#2 17 10:00")
+
+		f.leave(100)
+		stays.Put(at(12), open(1))
+		f.until(at(15))
+		f.run(p)
+		f.wantPasses("while it is away", "r200#1 17 10:10")
+		if !p.remembered(records.PRRef{Installation: 7, Repository: 200, Number: 2}, answer{state: githubapp.PROpen, updated: at(3), head: "aaa"}) {
+			t.Error("the answer about the repository that stays is forgotten too")
+		}
+		f.gh.Covers[100] = 7
+		f.until(at(20))
+		f.run(p)
+		f.wantPasses("once it is back", "r100#3 17 10:04")
+	})
+}
+
 // If the repositories cannot be listed, no pass is made, and the next round does it all.
 func TestTheRepositoriesCannotBeListed(t *testing.T) {
 	inBubble(t, func(f *fixture) {

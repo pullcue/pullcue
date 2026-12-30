@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -44,6 +45,10 @@ type GitHub interface {
 	Installations(ctx context.Context) ([]githubapp.Installation, error)
 	// Repositories lists the repositories that an installation covers.
 	Repositories(ctx context.Context, installation int64) ([]githubapp.Repository, error)
+	// RepositoryInstallationByID gives the installation that covers a repository, and
+	// false if none does. It is asked as the GitHub App, so it takes nothing from an
+	// installation's allowance.
+	RepositoryInstallationByID(ctx context.Context, id int64) (githubapp.Installation, bool, error)
 	// SearchPullRequests is githubapp.Client's, as an installation.
 	SearchPullRequests(ctx context.Context, installation int64, account string, since time.Time) (githubapp.PullRequestSearch, error)
 }
@@ -285,6 +290,17 @@ func (p *Poller) remembered(ref records.PRRef, a answer) bool {
 	defer p.mu.Unlock()
 	got, ok := p.nothing[ref]
 	return ok && got == a
+}
+
+// forget forgets the answers about the repositories that an installation does not cover.
+// What is stored of a repository goes when it leaves, so if it comes back its pull
+// requests are new.
+func (p *Poller) forget(inst records.InstallationID, covers map[int64]bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	maps.DeleteFunc(p.nothing, func(ref records.PRRef, _ answer) bool {
+		return ref.Installation == inst && !covers[int64(ref.Repository)]
+	})
 }
 
 // emptyMemory forgets the answers that led to nothing once an hour. A pull request's
