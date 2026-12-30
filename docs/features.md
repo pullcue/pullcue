@@ -538,7 +538,7 @@ The message is "Another review is required from acme/payments", without the team
 
 ## After an outage
 
-A notification can be held up in three ways: PullCue is stopped, GitHub's webhooks come late or not at all, or Slack takes no messages. None of them loses it at once. When PullCue starts, and every 5 minutes, it asks GitHub which PRs changed, and finds what no webhook told it. While Slack takes no messages, PullCue keeps what it has to tell, tries again, and sends it once Slack takes messages again. How it works is in [implementation.md](implementation.md#asking-github-what-changed).
+A notification can be held up in three ways: PullCue is stopped, GitHub's webhooks come late or not at all, or Slack takes no messages. None of them loses it at once. Every 5 minutes, PullCue asks GitHub which PRs changed, and finds what no webhook told it. It does so within 5 minutes of starting, too. While Slack takes no messages, PullCue keeps what it has to tell, tries again, and sends it once Slack takes messages again. How it works is in [implementation.md](implementation.md#asking-github-what-changed).
 
 - **Up to 30 minutes late, everything is sent.** A notification that fell due during the outage arrives after it, for people and channels alike. The 30 minutes count from when it happened on GitHub. A check run counts from when GitHub told PullCue, because the app that reports a check run can give it any time. What PullCue finds when it asks GitHub counts from the last time it was up to date.
 - **After more than 30 minutes, a person gets one DM.** If one thing is due, it is the usual DM, with "This notification is late because PullCue is catching up" under it. If several are, it is a list with a line for each PR, which links to it and says what happened:

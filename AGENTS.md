@@ -22,7 +22,7 @@ How it runs:
 - All configuration is environment variables, from the process environment or from `settings.env` and `secrets.env`. It is read once at startup, so a change means a restart. While a setup token is set, PullCue is in setup mode, which serves only a setup page. That page creates the GitHub App and the Slack App, or checks the tokens of a Slack App made by hand, and the person installing stores the credentials it shows.
 - State lives in a key-value store: account links, user settings, channel notifications, a record of each PR, the queue of what is still to be told, what each person and channel has been told, a record of alerts, and what was done on the setup page, never a secret. The backends are an embedded bbolt file, the default, and Cloud Firestore.
 - A webhook is handled without calling Slack. What is to be told goes into a queue in the store, and a worker sends it from there, trying again for up to 24 hours while Slack takes no messages.
-- When it starts, and every 5 minutes, PullCue asks GitHub which pull requests changed, and sends the notifications that no webhook led to. What matters is what a person has to do at present, so what came and went is not told, and a very rare miss is accepted.
+- Every 5 minutes, PullCue asks GitHub which pull requests changed, and sends the notifications that no webhook led to. What matters is what a person has to do at present, so what came and went is not told, and a very rare miss is accepted.
 
 Principles to respect in any change:
 

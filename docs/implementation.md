@@ -21,7 +21,7 @@ This is what follows from a webhook:
 5. It answers GitHub with success. It has made no call to Slack.
 6. A worker takes the entries from the queue, writes each message from the PR as it is by then, and calls Slack. An entry stays in the queue until Slack has taken its message or refused it, or until it is a day old.
 
-Every 5 minutes, and when it starts, PullCue also goes through steps 2 to 4 for each PR that GitHub gives as changed and whose record says something else. That makes up for a webhook that never came, for one that PullCue could not handle, and for all that happened while PullCue was stopped: see [Asking GitHub what changed](#asking-github-what-changed).
+Every 5 minutes PullCue also goes through steps 2 to 4 for each PR that GitHub gives as changed and whose record says something else. That makes up for a webhook that never came, for one that PullCue could not handle, and for all that happened while PullCue was stopped: see [Asking GitHub what changed](#asking-github-what-changed).
 
 If a step before the answer fails, PullCue answers GitHub with an error, and GitHub records the delivery as failed. Trouble with Slack fails no webhook: see [The queue](#the-queue).
 
@@ -1014,7 +1014,7 @@ When PullCue is told to stop, the worker begins no new job. The one in hand has 
 
 ## Asking GitHub what changed
 
-GitHub does not send a webhook again when it fails, and it never makes some. So PullCue does not depend on them. Every 5 minutes (proposed), and each time it starts, it asks GitHub which PRs changed in each account it serves, and makes [a pass](#the-pass) over those that differ from its own records. That is called a round. The webhooks are the fast way to hear of one change. What a webhook has told is on record by the time a round comes, so the round finds no difference.
+GitHub does not send a webhook again when it fails, and it never makes some. So PullCue does not depend on them. Every 5 minutes (proposed), it asks GitHub which PRs changed in each account it serves, and makes [a pass](#the-pass) over those that differ from its own records. That is called a round. The webhooks are the fast way to hear of one change. What a webhook has told is on record by the time a round comes, so the round finds no difference.
 
 An outage needs nothing of its own. A round asks about the 24 hours before the start of the last round that finished, so the first one after a stop of three hours asks about 27. It takes as long as it takes to read the PRs that changed, however many webhooks were missed.
 
@@ -1026,7 +1026,7 @@ The code is `poll`. Slack is not part of this: a message that Slack did not take
 
 A timer goes through the installations at startup and every 5 minutes. It makes the round of one after another, and begins with the one whose last finished round is the oldest. An installation that is suspended is passed over, and so is one whose calls to GitHub [have to wait](#what-stops-a-round). A round goes like this:
 
-1. PullCue claims the round in the installation's [record of rounds](#the-record-of-rounds). If another round of it began less than 4 minutes ago, or another copy is making one, it is left out.
+1. PullCue claims the round in the installation's [record of rounds](#the-record-of-rounds). If another round of it began less than 4 minutes ago (proposed), or another copy is making one, it is left out. That holds at a start too, so a PullCue that is back within 4 minutes of its last round makes the next one 5 minutes after it started.
 2. It [searches GitHub](#the-question-to-github) for the PRs that were updated since a time.
 3. It [compares each with its record](#what-a-round-does-with-a-pull-request), and makes a pass over those that differ: the one updated first at the front, and four at a time. Each has the 2 minutes that a webhook has.
 4. Once every pass has had its turn, it asks for the [workflow runs](#workflow-runs-after-a-merge) on the merge commit of each PR that has merged.

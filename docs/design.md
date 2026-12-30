@@ -126,7 +126,7 @@ The store's interface, what is kept in it and how old records are removed are in
 
 PullCue does not have to run without a break. A restart is the normal way to change its configuration, and one copy is enough for any size of customer.
 
-- **It catches up when it starts.** PullCue asks GitHub which pull requests changed since it last asked, compares them with its own records, and sends the notifications that are still due.
+- **It catches up when it starts.** Within 5 minutes, PullCue asks GitHub which pull requests changed since it last asked, compares them with its own records, and sends the notifications that are still due.
 - **After more than 30 minutes it sends one message to each.** A person or a channel that missed several things gets them in one list, as [features.md](features.md#after-an-outage) describes.
 - **It asks again every 5 minutes** while it runs. So a webhook that GitHub never sent, or that PullCue could not handle, makes a notification a few minutes late.
 - **It tells what is so at present.** What came and went in between is not told, and in rare cases something else is missed. [implementation.md](implementation.md#what-pullcue-can-miss) lists them.

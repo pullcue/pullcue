@@ -6,7 +6,7 @@ PullCue reads its configuration when it starts, so nearly every change here ends
 
 PullCue does not have to run without a break.
 
-- **It catches up when it starts.** PullCue asks GitHub which pull requests changed while it was stopped, and sends the notifications that are still due.
+- **It catches up when it starts.** PullCue asks GitHub which pull requests changed while it was stopped, and sends the notifications that are still due. After a stop of a few minutes, they can take 5 minutes more to arrive.
 - **It asks again every 5 minutes** while it runs. So if a webhook never arrives, or PullCue could not handle it, the notification comes a few minutes late.
 - **After a longer stop it sends one message to each person and channel.** For events from more than 30 minutes before, each person and each channel that missed several things gets them in one list. Posts that are in a channel already are brought up to date. PullCue can hold the list for up to 10 minutes, until it has asked GitHub about everything.
 - **It tells how things stand, not all that happened.** A check that failed during the stop and has passed since is not reported. PullCue can also miss a check that failed during the stop, if nobody had changed the pull request for more than 24 hours by then. That happens when someone runs an old check again, or when checks run on a schedule.
