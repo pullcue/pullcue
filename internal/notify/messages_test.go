@@ -471,7 +471,7 @@ func TestFollowUpMessages(t *testing.T) {
 
 func TestLateMessage(t *testing.T) {
 	m := lateMessage(chat.Message{Card: &chat.Card{Collapsed: true}, SmallPrint: []chat.Line{{chat.Text("One line")}}})
-	if len(m.Lines) != 0 || len(m.SmallPrint) != 2 || m.SmallPrint[1][0].Text != "Late notification due to an outage" {
+	if len(m.Lines) != 0 || len(m.SmallPrint) != 2 || m.SmallPrint[1][0].Text != "This notification is late because PullCue is catching up" {
 		t.Errorf("message = %+v, want a second line of small print", m)
 	}
 }

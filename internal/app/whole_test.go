@@ -400,7 +400,7 @@ func (s *site) newLines() []string {
 		default:
 			out = append(out, to+" "+string(c.Op)+": "+text)
 		}
-		if strings.Contains(c.Message.PlainText(), "Late notification") {
+		if strings.Contains(c.Message.PlainText(), "This notification is late") {
 			out[len(out)-1] += " (late)"
 		}
 	}
@@ -982,7 +982,7 @@ func TestWholeFailuresFromBefore(t *testing.T) {
 }
 
 // channelList is the first line of a channel's list.
-const channelList = "PullCue missed a few updates due to an outage, the following is a condensed list of updates:"
+const channelList = "PullCue is catching up, the following is a condensed list of updates:"
 
 // sortedLines gives texts with the lines of each in order. The pull requests of a
 // list come in the order in which their webhooks were handled.

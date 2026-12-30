@@ -201,9 +201,9 @@ const (
 	dmCard       = "\nacme/api\nAdd rate limiting"
 	roomPost     = "PR 5  Add rate limiting\nacme/api  ·  for acme/testers\nLimits each client.\noctocat (@Octo)"
 	roomPostPing = "PR 5  Add rate limiting\nFor review: @U7\nacme/api  ·  for acme/testers\nLimits each client.\noctocat (@Octo)"
-	lateLine     = "\n\nLate notification due to an outage"
-	listDM       = "dm T1/U42 PullCue missed a few updates due to an outage. Here is what happened to your pull requests:\n"
-	listPost     = "post C1 PullCue missed a few updates due to an outage, the following is a condensed list of updates:\n"
+	lateLine     = "\n\nThis notification is late because PullCue is catching up"
+	listDM       = "dm T1/U42 PullCue is catching up. Here is what happened to your pull requests:\n"
+	listPost     = "post C1 PullCue is catching up, the following is a condensed list of updates:\n"
 	checksCard   = dmCard + "\nThe following checks failed:"
 )
 

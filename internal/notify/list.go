@@ -13,8 +13,9 @@ import (
 	"github.com/pullcue/pullcue/internal/records"
 )
 
-// After an outage, a person or a channel that missed several things is told of
-// them in a list, which has a line for each pull request.
+// A person or a channel that is told of several things late, as after an outage or
+// when a repository has joined, is told of them in a list, which has a line for each
+// pull request.
 
 // listed is the line of one pull request in a list: the items that it tells, in
 // their order.
@@ -53,7 +54,7 @@ func (l listed) name(withRepository bool) chat.Line {
 // personalList is the DM that tells a person the items at about, which say what
 // happened to their pull requests.
 func (h *handling) personalList(about []int) chat.Message {
-	out := []chat.Line{{chat.Text("PullCue missed a few updates due to an outage. Here is what happened to your pull requests:")}, {chat.Text("")}}
+	out := []chat.Line{{chat.Text("PullCue is catching up. Here is what happened to your pull requests:")}, {chat.Text("")}}
 	lines, several := h.linesOf(about)
 	for _, l := range lines {
 		line := append(chat.Line{chat.Text("• ")}, l.name(several)...)
@@ -130,7 +131,7 @@ func runOf(it queue.Item) (githubapp.WorkflowRunEvent, bool) {
 // says what happened to it. The last line mentions whoever the rules ping about the
 // pull requests in the list that need a review.
 func (h *handling) channelList(left []int) chat.Message {
-	out := []chat.Line{{chat.Text("PullCue missed a few updates due to an outage, the following is a condensed list of updates:")}, {chat.Text("")}}
+	out := []chat.Line{{chat.Text("PullCue is catching up, the following is a condensed list of updates:")}, {chat.Text("")}}
 	lines, several := h.linesOf(left)
 	var pings []records.Ping
 	for _, l := range lines {

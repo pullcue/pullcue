@@ -161,7 +161,7 @@ func WorkflowFailedMessage(pr records.PullRequest, run githubapp.WorkflowRunEven
 // lateMessage adds small print to a message, which says that it is late. It is
 // outside the card, so that a collapsed card does not hide it.
 func lateMessage(m chat.Message) chat.Message {
-	m.SmallPrint = append(slices.Clone(m.SmallPrint), chat.Line{chat.Text("Late notification due to an outage")})
+	m.SmallPrint = append(slices.Clone(m.SmallPrint), chat.Line{chat.Text("This notification is late because PullCue is catching up")})
 	return m
 }
 

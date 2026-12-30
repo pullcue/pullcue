@@ -317,7 +317,7 @@ func TestTheEndOfAWaitCanBeLate(t *testing.T) {
 	}
 }
 
-const lateLine = "\n\nLate notification due to an outage"
+const lateLine = "\n\nThis notification is late because PullCue is catching up"
 
 // Each kind of DM says that it is late.
 func TestALateDMSaysSo(t *testing.T) {
@@ -371,7 +371,7 @@ func TestALateDMThatFails(t *testing.T) {
 		fail                  error
 		wantStart, wantSuffix string
 	}{
-		"tried again": {chattest.ErrRetryable, "PullCue missed a few updates", ": approved, checks failed"},
+		"tried again": {chattest.ErrRetryable, "PullCue is catching up", ": approved, checks failed"},
 		"refused":     {chattest.ErrPermanent, "Required checks failed", lateLine},
 	} {
 		t.Run(name, func(t *testing.T) {
