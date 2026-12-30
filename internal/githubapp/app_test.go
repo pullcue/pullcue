@@ -202,7 +202,7 @@ func TestDeliveriesPaging(t *testing.T) {
 		t.Fatalf("first page: %d attempts, next %q", len(first), next)
 	}
 	want := Attempt{ID: 30, GUID: "g3", DeliveredAt: time.Date(2026, 12, 17, 11, 0, 0, 0, time.UTC), Redelivery: true,
-		Status: "OK", StatusCode: 200, Event: "pull_request", Action: "opened", InstallationID: 7, RepositoryID: 8}
+		Status: "OK", StatusCode: 200, Event: "pull_request", Action: "opened"}
 	if !first[0].DeliveredAt.Equal(want.DeliveredAt) {
 		t.Errorf("delivered at %v", first[0].DeliveredAt)
 	}
@@ -218,7 +218,7 @@ func TestDeliveriesPaging(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(last) != 1 || next != "" || last[0].Action != "" || last[0].InstallationID != 0 || last[0].OK() {
+	if len(last) != 1 || next != "" || last[0].Action != "" || last[0].OK() {
 		t.Errorf("last page = %+v, next %q", last, next)
 	}
 }

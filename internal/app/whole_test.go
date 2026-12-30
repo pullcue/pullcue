@@ -303,16 +303,13 @@ func (h *hub) deliver(guid string) int {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	var about struct {
-		Action                   string
-		Installation, Repository struct{ ID int64 }
-	}
+	var about struct{ Action string }
 	if err := json.Unmarshal(body, &about); err != nil {
 		h.t.Error(err)
 	}
 	h.attempts = append(h.attempts, githubapp.Attempt{ID: int64(len(h.attempts) + 1), GUID: guid, DeliveredAt: at,
 		Redelivery: slices.ContainsFunc(h.attempts, func(a githubapp.Attempt) bool { return a.GUID == guid }),
-		Status:     status, StatusCode: code, Event: k.event(), Action: about.Action, InstallationID: about.Installation.ID, RepositoryID: about.Repository.ID})
+		Status:     status, StatusCode: code, Event: k.event(), Action: about.Action})
 	return code
 }
 

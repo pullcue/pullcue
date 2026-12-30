@@ -114,11 +114,8 @@ type Attempt struct {
 	Status     string `json:"status"`
 	StatusCode int    `json:"status_code"`
 	Event      string `json:"event"`
-	// Action, InstallationID and RepositoryID are empty or zero for events
-	// that have none.
-	Action         string `json:"action"`
-	InstallationID int64  `json:"installation_id"`
-	RepositoryID   int64  `json:"repository_id"`
+	// Action is empty for events that have none.
+	Action string `json:"action"`
 }
 
 // OK reports whether the attempt succeeded.
