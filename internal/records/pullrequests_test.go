@@ -670,6 +670,25 @@ func TestDeleteRepositoryPartWay(t *testing.T) {
 	}
 }
 
+// What people have been told goes just before the pull request's record, so that no pass
+// finds that record and takes it that nobody has been told anything.
+func TestDeleteRepositoryOrder(t *testing.T) {
+	var kinds []string
+	m := &onDelete{Memory: store.NewMemory()}
+	db := New(m)
+	seedPR(t, db, pr5)
+	m.before = func(key string) {
+		kind, _, _ := strings.Cut(key, "/")
+		kinds = append(kinds, kind+"/")
+	}
+	if err := db.DeleteRepository(testCtx, 7, 100); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{looksPrefix, headsPrefix, headsPrefix, mergePrefix, shownPrefix, prsPrefix}; !slices.Equal(kinds, want) {
+		t.Errorf("deleted in the order %v, want %v", kinds, want)
+	}
+}
+
 func TestDeletionThatIsStopped(t *testing.T) {
 	stopped, stop := context.WithCancel(testCtx)
 	m := &onDelete{Memory: store.NewMemory()}

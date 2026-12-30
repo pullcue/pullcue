@@ -232,8 +232,8 @@ func (db *DB) ClaimRound(ctx context.Context, r Rounds, holder string, now time.
 
 // RenewRound says that the copy which claimed the round is still making it. Like
 // EndRound, it returns ErrConflict and writes nothing if the claim is not that copy's
-// any more: another has taken the round over, the round has ended, or the record was
-// deleted. The copy then stops the round.
+// any more: another has taken the round over, the round has ended, the webhook of an
+// uninstallation has come, or the record was deleted. The copy then stops the round.
 func (db *DB) RenewRound(ctx context.Context, r Rounds, now time.Time) error {
 	return db.changeRounds(ctx, r, func(stored *Rounds) { stored.ClaimedAt = now.UTC() })
 }
@@ -262,16 +262,13 @@ func (db *DB) EndRound(ctx context.Context, r Rounds, finished bool, now time.Ti
 
 // dropRound takes the claim on a round away from the copy that has it, so that it begins
 // no other pass, and has what is stored about the installation compared as soon as another
-// round could begin. It does nothing if there is no record, or a damaged one, on which
-// there can be no claim.
+// round could begin. It does nothing if there is no record. A damaged one is a
+// *DamagedError.
 func (db *DB) dropRound(ctx context.Context, inst InstallationID, now time.Time) error {
 	for {
 		r, found, err := db.roundsOf(ctx, inst)
-		if _, damaged := errors.AsType[*DamagedError](err); err != nil && !damaged {
+		if err != nil || !found {
 			return err
-		}
-		if !found || err != nil {
-			return nil
 		}
 		r.Holder, r.ClaimedAt, r.BeganAt, r.CompareAt = "", time.Time{}, now.UTC(), time.Time{}
 		if _, err := db.saveRounds(ctx, r); !errors.Is(err, ErrConflict) {

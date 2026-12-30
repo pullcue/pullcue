@@ -518,8 +518,8 @@ func TestRoundWritesThatLose(t *testing.T) {
 	f.is(want)
 }
 
-// A removal that loses against a renewal is made on the record as it is then. With a
-// damaged record nothing can be claimed, and it stays.
+// A removal that loses against a renewal is made on the record as it is then. A damaged
+// record leads to nothing, and is deleted with the rest.
 func TestARemovalAgainstAnotherWrite(t *testing.T) {
 	s := &lateStore{Memory: store.NewMemory()}
 	f, other := roundsFixture{t, s}, roundsFixture{t, s.Memory}
@@ -542,11 +542,29 @@ func TestARemovalAgainstAnotherWrite(t *testing.T) {
 	if err := f.db().InstallationRemoved(testCtx, 7, at(6)); err != nil {
 		t.Fatal(err)
 	}
-	if got := keys(t, s, ""); !slices.Equal(got, []string{"polls/7"}) {
-		t.Errorf("left %v, want the damaged record", got)
+	if got := keys(t, s, ""); len(got) != 0 {
+		t.Errorf("left %v, want nothing", got)
 	}
 	if err := New(brokenStore{s.Memory, true}).InstallationRemoved(testCtx, 7, at(6)); !errors.Is(err, errBroken) {
 		t.Errorf("InstallationRemoved when a read fails = %v", err)
+	}
+}
+
+// The claim is taken away before anything is deleted, so that the round begins no pass that
+// would find a pull request's record gone and make it anew.
+func TestARemovalEndsTheRoundFirst(t *testing.T) {
+	m := &onDelete{Memory: store.NewMemory()}
+	f := roundsFixture{t, m}
+	f.add(7, at(0))
+	seedPR(t, f.db(), pr5)
+	r := f.claim("a", at(5), true)
+	m.before = func(key string) {
+		if err := f.db().CheckRound(testCtx, r); !errors.Is(err, ErrConflict) {
+			t.Errorf("CheckRound as %s is deleted = %v, want a conflict", key, err)
+		}
+	}
+	if err := f.db().InstallationRemoved(testCtx, 7, at(6)); err != nil {
+		t.Fatal(err)
 	}
 }
 

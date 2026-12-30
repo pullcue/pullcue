@@ -638,9 +638,13 @@ func (db *DB) RepositoriesOf(ctx context.Context, inst InstallationID) (map[Repo
 // pass in hand can still write a pull request's record afterwards. So the record of rounds
 // stays, and leads to what is left: it is to be compared with GitHub's list from now on,
 // and DeleteInstallation then deletes both. If the deletion fails part way, that is made
-// good in the same way.
+// good in the same way. A damaged record of rounds leads to nothing, and is deleted too.
 func (db *DB) InstallationRemoved(ctx context.Context, inst InstallationID, now time.Time) error {
-	if err := db.dropRound(ctx, inst, now); err != nil {
+	err := db.dropRound(ctx, inst, now)
+	if _, damaged := errors.AsType[*DamagedError](err); damaged {
+		return db.DeleteInstallation(ctx, inst)
+	}
+	if err != nil {
 		return err
 	}
 	return db.deletePRsOf(ctx, inst)
@@ -667,11 +671,16 @@ func (db *DB) deletePRsOf(ctx context.Context, inst InstallationID) error {
 // deleteUnder deletes every record about pull requests whose key goes on with part, each
 // kind in turn. The pull requests' records come after all that belongs to them. The daily
 // comparison with GitHub's lists goes by those records, so after a failure part way it
-// finds that there is something left. What destinations have been shown is deleted once
-// more after them, for one written in between. From then on a worker that writes one finds
-// that the pull request's record has gone, and deletes it.
+// finds that there is something left. What destinations have been shown goes just before
+// them, because a pass that finds a pull request's record without it takes it that nobody
+// has been told anything. It is deleted once more after them, for one written in between.
+// From then on a worker that writes one finds that the pull request's record has gone, and
+// deletes it.
+//
+// If the deletion stops after the head pointers, and the repository has been given back
+// since, a pull request's record is left without its pointers until the next push.
 func (db *DB) deleteUnder(ctx context.Context, part string) error {
-	for _, kind := range []string{waitsPrefix, shownPrefix, unmatchedPrefix, headsPrefix, mergePrefix, prsPrefix, shownPrefix} {
+	for _, kind := range []string{waitsPrefix, unmatchedPrefix, headsPrefix, mergePrefix, shownPrefix, prsPrefix, shownPrefix} {
 		if err := db.deleteAll(ctx, kind+part); err != nil {
 			return err
 		}
