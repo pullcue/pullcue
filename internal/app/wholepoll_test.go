@@ -13,6 +13,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/pullcue/pullcue/internal/chat/chattest"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/poll"
 	"github.com/pullcue/pullcue/internal/records"
@@ -62,6 +63,90 @@ func TestWholeRefusedWebhook(t *testing.T) {
 		}
 		time.Sleep(time.Hour)
 		s.wantLines("once the webhook has come")
+		s.wantDone()
+	})
+}
+
+// A check fails 45 minutes after its push, and its webhook never comes. The next round
+// tells of it, as on time. The checks that fail before the round after that are added to
+// the message, and one whose webhook comes later adds nothing.
+func TestWholeCheckThatFailsLongAfterItsPush(t *testing.T) {
+	onEachStore(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		c := s.start("a", parts{})
+		defer c.stop()
+		began := time.Now()
+		time.Sleep(time.Minute)
+		s.hub.to = c.handler
+		s.hub.change(wholeNumber, nil)
+		s.hub.send(opened)
+		time.Sleep(45 * time.Minute)
+		s.wantLines("before the check fails")
+
+		s.hub.change(wholeNumber, failCheck("required", true))
+		beforeRound(began, time.Second)
+		s.wantLines("before the next round")
+		time.Sleep(30 * time.Second)
+		s.wantLines("after the next round", requiredLine)
+
+		s.hub.change(wholeNumber, failCheck("test/status", true))
+		s.hub.change(wholeNumber, failCheck("test/other", true))
+		beforeRound(began, time.Second)
+		s.wantLines("before the round after that")
+		time.Sleep(30 * time.Second)
+		s.wantLines("after the round after that", "DM edit: Required checks failed on PR 7")
+
+		s.hub.send(checkFails)
+		time.Sleep(2 * time.Hour)
+		s.wantLines("afterwards")
+		s.wantDone()
+	})
+}
+
+// A pull request is opened on a commit whose checks have failed, and no webhook comes.
+// The next round tells of all of them in one message.
+func TestWholeOpenedOnAFailedCommit(t *testing.T) {
+	onEachStore(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		c := s.start("a", parts{})
+		defer c.stop()
+		time.Sleep(6 * time.Minute)
+		s.hub.change(wholeNumber, func(pr *githubapp.PullRequest) {
+			failCheck("required", true)(pr)
+			failCheck("test/status", true)(pr)
+		})
+		time.Sleep(5 * time.Minute)
+		s.wantLines("after the next round", requiredLine)
+		time.Sleep(2 * time.Hour)
+		s.wantLines("afterwards")
+		s.wantDone()
+	})
+}
+
+// Slack takes no messages while a check has failed. Every pass meanwhile finds that the
+// author was not told of it, and they are told once.
+func TestWholeFailedCheckWhileSlackFails(t *testing.T) {
+	onEachStore(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		c := s.start("a", parts{})
+		defer c.stop()
+		s.hub.to = c.handler
+		s.hub.change(wholeNumber, nil)
+		s.hub.send(opened)
+		time.Sleep(6 * time.Minute)
+		s.chat.Fail(chattest.ErrRetryable)
+		s.hub.change(wholeNumber, failCheck("required", true))
+		s.hub.send(checkFails)
+		for n := range 4 {
+			s.hub.change(wholeNumber, func(pr *githubapp.PullRequest) { pr.Labels = []string{fmt.Sprint(n)} })
+			time.Sleep(6 * time.Minute)
+		}
+		s.newLines()
+		s.chat.Fail(nil)
+		time.Sleep(2 * time.Hour)
+		if got := s.newLines(); len(got) != 1 || !strings.HasPrefix(got[0], requiredLine) {
+			t.Errorf("told %q once Slack worked, want one message about the check", got)
+		}
 		s.wantDone()
 	})
 }

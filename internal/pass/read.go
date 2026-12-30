@@ -28,6 +28,9 @@ func (r *Runner) read(ctx context.Context, s subject, old records.PullRequest, w
 
 // readOnce reads a pull request from GitHub.
 func (r *Runner) readOnce(ctx context.Context, s subject) (githubapp.PullRequest, bool, error) {
+	if s.asked != nil {
+		*s.asked = true
+	}
 	pr, ok, err := r.GitHub.PullRequest(ctx, int64(s.ref.Installation), s.owner, s.name, s.ref.Number)
 	if err != nil {
 		return githubapp.PullRequest{}, false, err

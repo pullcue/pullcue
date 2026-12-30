@@ -127,6 +127,14 @@ func (n noted) LookAt(ctx context.Context, ref records.PRRef, owner, name string
 	return n.Runner.LookAt(ctx, ref, owner, name, happened)
 }
 
+func (n noted) LookAtChecks(ctx context.Context, ref records.PRRef, owner, name, head string, happened time.Time) (bool, error) {
+	asked, err := n.Runner.LookAtChecks(ctx, ref, owner, name, head, happened)
+	n.f.mu.Lock()
+	defer n.f.mu.Unlock()
+	n.f.made = append(n.f.made, fmt.Sprintf("%s#%d %s checks, asked %v", name, ref.Number, happened.Format("02 15:04"), asked))
+	return asked, err
+}
+
 // copyOf starts a copy of PullCue.
 func (f *fixture) copyOf() *Poller {
 	quiet := slog.New(slog.DiscardHandler)
@@ -449,6 +457,168 @@ func TestDiffers(t *testing.T) {
 			t.Errorf("%s: %v, want %v", tt.name, got, tt.want)
 		}
 	}
+}
+
+func TestChecksDiffer(t *testing.T) {
+	record := func(state records.PRState, failed ...string) records.PullRequest {
+		pr := records.PullRequest{State: state}
+		for _, name := range failed {
+			pr.Checks.Failed = append(pr.Checks.Failed, records.FailedCheck{Name: name})
+		}
+		return pr
+	}
+	for _, tt := range []struct {
+		name   string
+		failed int
+		err    error
+		old    records.PullRequest
+		want   bool
+	}{
+		{"none, and none on record", 0, nil, record(records.PROpen), false},
+		{"as many as on record", 2, nil, record(records.PROpen, "a", "b"), false},
+		{"more", 2, nil, record(records.PROpen, "a"), true},
+		{"fewer", 0, nil, record(records.PROpen, "a"), true},
+		{"GitHub did not say", 0, githubtest.ErrBad, record(records.PROpen, "a"), false},
+		{"closed", 1, nil, record(records.PRClosed), false},
+		{"merged", 1, nil, record(records.PRMerged), false},
+	} {
+		f := githubapp.FoundPullRequest{FailedChecks: tt.failed, ChecksErr: tt.err}
+		if got := checksDiffer(f, tt.old); got != tt.want {
+			t.Errorf("%s: %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+// A finished check does not change when its pull request was last updated. The next round
+// finds that another number of checks has failed, and tells of it as on time.
+func TestACheckFailsWithNoUpdate(t *testing.T) {
+	inBubble(t, func(f *fixture) {
+		r := f.repo(100)
+		p := f.begin()
+		r.Put(at(4), open(1))
+		f.run(p)
+		f.until(at(10))
+		f.run(p)
+		f.wantPasses("once it is open", "r100#1 17 10:00")
+		f.wantLines("once it is open", beginsLine, doneLine)
+
+		f.until(at(48))
+		r.Put(at(4), failing(open(1)))
+		f.until(at(50))
+		f.run(p)
+		f.wantPasses("after the failure", "r100#1 17 10:10 checks, asked true")
+		f.wantLines("after the failure", doneLine+"7 account=acme since=2026-12-17T10:00:00.000Z found=1 passes=1 failed=0")
+		if got, want := f.entries(), []string{"C1 needs_review #1 17 10:00", "U42 checks_failed #1 17 10:10"}; !slices.Equal(got, want) {
+			t.Errorf("queued %q, want %q", got, want)
+		}
+
+		// It is run again and passes, and the record follows.
+		r.Put(at(4), open(1))
+		f.until(at(55))
+		f.run(p)
+		f.wantPasses("once it has passed", "r100#1 17 10:50 checks, asked true")
+		if pr, _, err := f.db.PR(ctx, records.PRRef{Installation: 7, Repository: 100, Number: 1}); err != nil || len(pr.Checks.Failed) != 0 {
+			t.Errorf("the record has %+v as failed, %v; want none", pr.Checks.Failed, err)
+		}
+		f.until(at(60))
+		f.run(f.copyOf())
+		f.wantPasses("afterwards")
+	})
+}
+
+// An author who is not told of failed checks costs no call to GitHub. The record then
+// keeps its number, so each round finds the same difference.
+func TestAFailedCheckOfAnAuthorWhoIsNotTold(t *testing.T) {
+	inBubble(t, func(f *fixture) {
+		r := f.repo(100)
+		mine, _, err := f.db.PersonRepo(ctx, githubtest.Author, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mine.State = records.RepoIgnored
+		if _, err := f.db.PutPersonRepo(ctx, mine); err != nil {
+			t.Fatal(err)
+		}
+		p := f.begin()
+		r.Put(at(4), open(1))
+		f.run(p)
+		f.wantPasses("once it is open", "r100#1 17 10:00")
+		f.wantLines("once it is open", beginsLine, doneLine)
+		f.gh.Made()
+
+		r.Put(at(4), failing(open(1)))
+		f.until(at(10))
+		f.run(p)
+		f.wantPasses("after the failure", "r100#1 17 10:05 checks, asked false")
+		f.wantLines("after the failure")
+		for n := 15; n <= 55; n += 5 {
+			f.until(at(n))
+			f.run(p)
+		}
+		f.wantPasses("within the hour")
+		f.until(at(60))
+		f.run(p)
+		f.wantPasses("after an hour", "r100#1 17 10:55 checks, asked false")
+		if got := f.gh.Reads(); len(got) != 0 {
+			t.Errorf("pull requests %v were read, want none", got)
+		}
+	})
+}
+
+// GitHub's search can count in another way than the read of a pull request does, so that
+// no pass removes the difference. It leads to one pass an hour.
+func TestANumberThatNoPassReaches(t *testing.T) {
+	inBubble(t, func(f *fixture) {
+		r := f.repo(100)
+		more, unread := 1, error(nil)
+		f.gh.Found = func(_ string, s *githubapp.PullRequestSearch) error {
+			for i := range s.PullRequests {
+				s.PullRequests[i].FailedChecks += more
+				s.PullRequests[i].ChecksErr = unread
+			}
+			return nil
+		}
+		p := f.begin()
+		r.Put(at(4), failing(open(1)))
+		f.run(p)
+		f.wantPasses("once it is open", "r100#1 17 10:00")
+		for n := 10; n <= 55; n += 5 {
+			f.until(at(n))
+			f.run(p)
+		}
+		f.wantPasses("within the hour", "r100#1 17 10:05 checks, asked true")
+		f.until(at(60))
+		f.run(p)
+		f.wantPasses("after an hour", "r100#1 17 10:55 checks, asked true")
+
+		// A number that GitHub does not give is not compared.
+		more, unread = -1, githubtest.ErrBad
+		f.until(at(65))
+		f.run(p)
+		f.wantPasses("without the number")
+	})
+}
+
+// A pass about the number of failed checks that fails is made again by the next round.
+func TestAPassAboutChecksThatFails(t *testing.T) {
+	inBubble(t, func(f *fixture) {
+		r := f.repo(100)
+		p := f.begin()
+		r.Put(at(4), open(1))
+		f.run(p)
+		f.wantPasses("once it is open", "r100#1 17 10:00")
+		r.Put(at(4), failing(open(1)))
+		f.gh.FailOn(1)
+		f.until(at(10))
+		f.run(p)
+		f.wantPasses("while GitHub fails", "r100#1 17 10:05 checks, asked true")
+		f.wantFailing("while GitHub fails", "#1 1")
+		f.gh.FailOn()
+		f.until(at(15))
+		f.run(p)
+		f.wantPasses("afterwards", "r100#1 17 10:05")
+		f.wantFailing("afterwards")
+	})
 }
 
 func TestSince(t *testing.T) {

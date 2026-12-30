@@ -413,3 +413,85 @@ func TestALookThatFindsNothing(t *testing.T) {
 		t.Errorf("LookAt: %v, want %v", err, down)
 	}
 }
+
+// A round finds another number of failed checks than the record has. The pass is made if
+// the author can be told, and otherwise ends before it asks GitHub.
+func TestAPassAboutTheNumberOfFailedChecks(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(*testing.T, *env)
+		asked bool
+		want  []string
+	}{
+		{"the author is told of checks", nil, true, []string{requiredDM}},
+		{"checks failed off", func(t *testing.T, e *env) {
+			e.choose(t, func(r *records.PersonRepo) { setBox(r, settings.ChecksFailed, false) })
+		}, false, nil},
+		{"declined", func(t *testing.T, e *env) {
+			e.choose(t, func(r *records.PersonRepo) { r.State = records.RepoIgnored })
+		}, false, nil},
+		{"not linked", func(t *testing.T, e *env) { e.unlink(t) }, false, nil},
+		{"closed meanwhile", func(t *testing.T, e *env) {
+			pr := open()
+			pr.State, pr.ClosedAt = githubapp.PRClosed, closedAt
+			e.deliver(t, pr)
+		}, false, nil},
+		{"a push meanwhile", func(t *testing.T, e *env) { e.deliver(t, pushedTo("bbb")) }, false, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.deliver(t, open())
+			if tc.setup != nil {
+				tc.setup(t, e)
+			}
+			e.gh.set(withChecks(requiredFailed))
+			reads := e.gh.counts()
+			for range 2 {
+				asked, err := e.r.LookAtChecks(ctx, ref, "acme", "api", "aaa", e.now)
+				if err != nil || asked != tc.asked {
+					t.Errorf("LookAtChecks: asked %v, %v; want %v", asked, err, tc.asked)
+				}
+				e.settle()
+			}
+			e.wantDMs(t, "after two passes", tc.want...)
+			if got := e.gh.counts() - reads; (got > 0) != tc.asked {
+				t.Errorf("%d reads of GitHub, want some: %v", got, tc.asked)
+			}
+			if pr, _ := e.record(t); (len(pr.Checks.Failed) > 0) != tc.asked {
+				t.Errorf("the record has %+v as failed", pr.Checks.Failed)
+			}
+		})
+	}
+}
+
+// Every pass reads the checks. So one about something else tells of failures that no
+// webhook of a check came for, all of them in one message.
+func TestAWebhookAboutSomethingElseTellsOfFailedChecks(t *testing.T) {
+	e := newEnv(t)
+	e.choose(t, allChecks)
+	e.deliver(t, open())
+	for range 2 {
+		e.deliver(t, withChecks(requiredFailed, optionalFailed))
+	}
+	e.wantDMs(t, "after a change of something else", bothDM)
+	if got := e.edits(); len(got) != 0 {
+		t.Errorf("edits = %q, want none", got)
+	}
+}
+
+// An author who links after a check failed is told of it at the next pass, whether or not
+// the record has the check already.
+func TestAnAuthorWhoLinksAfterACheckFailed(t *testing.T) {
+	e := newEnv(t)
+	e.unlink(t)
+	for range 2 {
+		e.deliver(t, withChecks(requiredFailed))
+	}
+	e.wantDMs(t, "before the link")
+	e.link(t)
+	e.now = e.now.Add(3 * time.Hour)
+	for range 2 {
+		e.deliver(t, withChecks(requiredFailed))
+	}
+	e.wantDMs(t, "after the link", requiredDM)
+}

@@ -117,9 +117,11 @@ type subject struct {
 	// labelsWaited is set at the end of a wait for labels.
 	labelsWaited bool
 	// check is a check that finished, and run a workflow run that failed. At most one
-	// is set.
+	// is set. A round that finds another number of failed checks gives check no name.
 	check *router.FinishedCheck
 	run   *records.FailedRun
+	// asked is set to true once GitHub is asked for the pull request, if it is not nil.
+	asked *bool
 }
 
 // repository is the repository's name as owner/name, or empty if a part of it is

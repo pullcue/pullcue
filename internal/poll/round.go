@@ -56,7 +56,7 @@ type subject struct {
 	failing bool
 	// happened is the time at which what the pass finds is dated.
 	happened time.Time
-	// passed is whether the pass was made.
+	// passed is whether the pass was made and asked GitHub.
 	passed bool
 }
 
@@ -187,10 +187,14 @@ func (r *round) bring(ctx context.Context, s *subject) error {
 		if err != nil {
 			return err
 		}
+		checksOnly := false
 		if !s.failing {
 			if !differs(s.FoundPullRequest, old, known, r.record.FinishedStart) {
-				r.remember(s.ref, answerOf(s.FoundPullRequest))
-				return nil
+				checksOnly = checksDiffer(s.FoundPullRequest, old)
+				if !checksOnly {
+					r.remember(s.ref, answerOf(s.FoundPullRequest))
+					return nil
+				}
 			}
 			// PullCue was up to date when the last finished round began, but not with a
 			// pull request that it did not know.
@@ -216,9 +220,14 @@ func (r *round) bring(ctx context.Context, s *subject) error {
 			r.stop()
 			return ErrUnread
 		}
+		asked := true
 		if err == nil {
-			err = r.ask(func() error {
-				_, err := r.passes.LookAt(ctx, s.ref, s.Owner, s.Name, s.happened)
+			err = r.ask(func() (err error) {
+				if checksOnly {
+					asked, err = r.passes.LookAtChecks(ctx, s.ref, s.Owner, s.Name, s.HeadSHA, s.happened)
+				} else {
+					_, err = r.passes.LookAt(ctx, s.ref, s.Owner, s.Name, s.happened)
+				}
 				return err
 			})
 		}
@@ -226,8 +235,15 @@ func (r *round) bring(ctx context.Context, s *subject) error {
 			r.log.Debug("could not bring a pull request up to date", append(slices.Clip(attrs), "err", err)...)
 			return err
 		}
-		s.passed = true
-		r.log.Debug("brought a pull request up to date", attrs...)
+		if checksOnly {
+			// The numbers can still differ. The author may not be told of failed checks,
+			// so that the record keeps what it had, or GitHub may count in another way.
+			r.remember(s.ref, answerOf(s.FoundPullRequest))
+		}
+		if asked {
+			s.passed = true
+			r.log.Debug("brought a pull request up to date", attrs...)
+		}
 		return nil
 	})
 }
@@ -249,6 +265,14 @@ func differs(f githubapp.FoundPullRequest, old records.PullRequest, known bool, 
 	// The times are whole seconds, so a pull request can close in the second at which it
 	// was last read.
 	return !known || !sameState || f.UpdatedAt.After(old.UpdatedAt) || f.HeadSHA != old.HeadSHA
+}
+
+// checksDiffer reports whether GitHub's answer about an open pull request gives another
+// number of failed checks than its record, where differs finds nothing. A finished check
+// does not change the time of the last update. The record of a pull request whose checks
+// PullCue has never read has none.
+func checksDiffer(f githubapp.FoundPullRequest, old records.PullRequest) bool {
+	return old.State == records.PROpen && f.ChecksErr == nil && f.FailedChecks != len(old.Checks.Failed)
 }
 
 // note notes in the record of rounds what came of the work, and says in e what keeps the

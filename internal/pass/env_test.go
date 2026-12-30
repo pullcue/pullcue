@@ -168,9 +168,7 @@ func newEnvOver(t *testing.T, mem *store.Memory, wrap func(store.Store) store.St
 	e := &env{t: t, db: records.New(s), mem: mem, gh: &fakeGitHub{}, chat: &chattest.Fake{}, now: clock, log: slog.New(slog.DiscardHandler)}
 	e.sender, e.dir = e.chat, e.chat
 	e.r = e.runner()
-	if _, _, err := e.db.PutLink(ctx, records.Link{GitHubUserID: 42, GitHubLogin: "octocat", Chat: author, Source: records.SourceSelf, LinkedAt: clock}); err != nil {
-		t.Fatal(err)
-	}
+	e.link(t)
 	if _, err := e.db.CreatePersonRepo(ctx, records.PersonRepo{
 		Person: 42, Repository: ref.Repository, RepositoryName: "acme/api",
 		State: records.RepoOn, Filters: settings.DefaultFilters(), ChangedAt: clock,
@@ -178,6 +176,21 @@ func newEnvOver(t *testing.T, mem *store.Memory, wrap func(store.Store) store.St
 		t.Fatal(err)
 	}
 	return e
+}
+
+// unlink removes the link of the author of open() to author, and link makes it.
+func (e *env) unlink(t *testing.T) {
+	t.Helper()
+	if err := e.db.DeleteLink(ctx, author, 42); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (e *env) link(t *testing.T) {
+	t.Helper()
+	if _, _, err := e.db.PutLink(ctx, records.Link{GitHubUserID: 42, GitHubLogin: "octocat", Chat: author, Source: records.SourceSelf, LinkedAt: clock}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (e *env) runner() *Runner {

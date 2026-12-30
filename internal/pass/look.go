@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/router"
 )
 
 // LookAt makes the pass that a round or a look at a repository makes for a pull
@@ -29,4 +30,14 @@ func (r *Runner) LookAt(ctx context.Context, ref records.PRRef, owner, name stri
 	// Only a pull request that has merged has one.
 	pr, _, err := r.Records.PR(ctx, ref)
 	return pr.MergeSHA, err
+}
+
+// LookAtChecks makes the pass that a round makes for a pull request of whose head commit
+// GitHub gives another number of failed checks than the record has. It is LookAt's, but
+// ends before it asks GitHub anything if the author is not told of failed checks there,
+// or if the record has another head by then. asked says whether GitHub was asked.
+func (r *Runner) LookAtChecks(ctx context.Context, ref records.PRRef, owner, name, head string, happened time.Time) (asked bool, err error) {
+	failed := router.FinishedCheck{SHA: head, Finished: true, Failed: true}
+	err = r.changed(ctx, subject{ref: ref, owner: owner, name: name, happened: happened, fromLook: true, check: &failed, asked: &asked})
+	return asked, err
 }

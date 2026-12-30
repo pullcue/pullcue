@@ -54,6 +54,10 @@ type GitHub interface {
 // Passes makes the pass over a pull request.
 type Passes interface {
 	LookAt(ctx context.Context, ref records.PRRef, owner, name string, happened time.Time) (mergeSHA string, err error)
+	// LookAtChecks makes a pass because another number of checks has failed on head than
+	// the record says. asked is false if it ended without asking GitHub, because the
+	// author is not told of failed checks.
+	LookAtChecks(ctx context.Context, ref records.PRRef, owner, name, head string, happened time.Time) (asked bool, err error)
 }
 
 // Poller makes the rounds. How far they have got is in the store. In memory it has what
@@ -268,14 +272,21 @@ type answer struct {
 	state   githubapp.PRState
 	updated time.Time
 	head    string
+	// failed is how many checks have failed, or -1 if GitHub did not say.
+	failed int
 }
 
 func answerOf(f githubapp.FoundPullRequest) answer {
-	return answer{state: f.State, updated: f.UpdatedAt, head: f.HeadSHA}
+	a := answer{state: f.State, updated: f.UpdatedAt, head: f.HeadSHA, failed: f.FailedChecks}
+	if f.ChecksErr != nil {
+		a.failed = -1
+	}
+	return a
 }
 
-// remember notes that an answer led to nothing, so that the next rounds leave the
-// pull request's record unread while GitHub gives the same.
+// remember notes that an answer led to nothing, or that a pass about its number of
+// failed checks was made. The next rounds then leave the pull request's record unread
+// while GitHub gives the same.
 func (p *Poller) remember(ref records.PRRef, a answer) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
