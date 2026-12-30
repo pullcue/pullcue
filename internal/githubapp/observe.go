@@ -6,6 +6,7 @@ package githubapp
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -51,12 +52,11 @@ func outcome(err error) string {
 // can do with the status 200. The errors for a secondary limit have no type that
 // GitHub documents, so the message is looked at too.
 func (e *GraphQLError) rateLimited() bool {
-	for _, m := range e.Errors {
-		if m.Type == "RATE_LIMITED" || m.Type == "RATE_LIMIT" || namesRateLimit(m.Message) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(e.Errors, GraphQLMessage.limitsRate)
+}
+
+func (m GraphQLMessage) limitsRate() bool {
+	return m.Type == "RATE_LIMITED" || m.Type == "RATE_LIMIT" || namesRateLimit(m.Message)
 }
 
 // Limit is how many calls GitHub says an installation has left, and how many it has

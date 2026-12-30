@@ -438,8 +438,8 @@ func TestLiveSearchPullRequests(t *testing.T) {
 	// Half of the list, so that the search has to leave some out.
 	since := list.PullRequests[len(list.PullRequests)/2].UpdatedAt
 	found, err := c.SearchPullRequests(ctx, inst.Account.Login, since)
-	if err != nil || found.Hidden != 0 || found.Crowded != nil {
-		t.Fatalf("the search: %d hidden, crowded %v, err %v", found.Hidden, found.Crowded, err)
+	if err != nil || found.LeftOut != 0 || found.Crowded != nil {
+		t.Fatalf("the search: %d left out for %v, crowded %v, err %v", found.LeftOut, found.LeftOutErr, found.Crowded, err)
 	}
 	var got, want []UpdatedPullRequest
 	failed := FoundPullRequest{}

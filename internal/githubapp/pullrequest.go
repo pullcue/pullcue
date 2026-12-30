@@ -371,20 +371,28 @@ func (c *Client) PullRequestsUpdatedSince(ctx context.Context, owner, name strin
 
 // query runs one operation from queries as the installation and decodes its
 // data into out. An answer with errors is a *GraphQLError, unless they only hide
-// a requested reviewer or a result of a search. The call is reported to Observe as observed.
+// a requested reviewer or are each about one result of a search. The call is
+// reported to Observe as observed.
 func (c *Client) query(ctx context.Context, observed, operation string, vars map[string]any, out any) error {
-	creds, err := c.credentials(ctx)
-	if err != nil {
-		return err
-	}
-	start := time.Now()
-	err = c.app.graph(ctx, creds, operation, vars, out)
-	c.app.Observe.call(observed, start, err)
+	_, err := c.queryPart(ctx, observed, operation, vars, out)
 	return err
 }
 
-// graph does the work of query with the credentials.
-func (a *App) graph(ctx context.Context, creds credentials, operation string, vars map[string]any, out any) error {
+// queryPart is query for a caller that has to know of the errors in an answer that is
+// used all the same.
+func (c *Client) queryPart(ctx context.Context, observed, operation string, vars map[string]any, out any) ([]GraphQLMessage, error) {
+	creds, err := c.credentials(ctx)
+	if err != nil {
+		return nil, err
+	}
+	start := time.Now()
+	errs, err := c.app.graph(ctx, creds, operation, vars, out)
+	c.app.Observe.call(observed, start, err)
+	return errs, err
+}
+
+// graph does the work of queryPart with the credentials.
+func (a *App) graph(ctx context.Context, creds credentials, operation string, vars map[string]any, out any) ([]GraphQLMessage, error) {
 	req := struct {
 		Query         string         `json:"query"`
 		OperationName string         `json:"operationName"`
@@ -400,23 +408,23 @@ func (a *App) graph(ctx context.Context, creds credentials, operation string, va
 	}
 	h, err := a.send(ctx, http.MethodPost, a.graphQL, creds, req, &resp)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	noData := len(resp.Data) == 0 || string(resp.Data) == "null"
 	if noData && len(resp.Errors) == 0 && resp.Message != "" {
 		resp.Errors = []GraphQLMessage{{Message: resp.Message}}
 	}
-	if slices.ContainsFunc(resp.Errors, func(m GraphQLMessage) bool { return !m.hidesReviewer() && !m.hidesResult() }) {
+	if slices.ContainsFunc(resp.Errors, func(m GraphQLMessage) bool { return !m.hidesReviewer() && m.result() < 0 }) {
 		e := &GraphQLError{Errors: resp.Errors}
 		if e.rateLimited() {
 			e.LimitedUntil = limitedUntil(h, a.now())
 		}
-		return e
+		return nil, e
 	}
 	if err := json.Unmarshal(resp.Data, out); err != nil {
-		return fmt.Errorf("GitHub GraphQL %s: decoding the answer: %w", operation, err)
+		return nil, fmt.Errorf("GitHub GraphQL %s: decoding the answer: %w", operation, err)
 	}
-	return nil
+	return resp.Errors, nil
 }
 
 // gqlPullData is a pull request as the PullRequest query gives it.

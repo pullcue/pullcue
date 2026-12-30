@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// searchPages is how many pages of 100 GitHub gives of one search. After them it says
+// searchPages is how many pages of 100 GitHub gives of one query. After them it says
 // that there are no more, whatever the number of results.
 const searchPages = 10
 
@@ -22,12 +22,15 @@ type PullRequestSearch struct {
 	// PullRequests are in GitHub's order, by and large the last updated first. No pull
 	// request is in it twice.
 	PullRequests []FoundPullRequest
-	// Hidden counts the results that GitHub gave without saying which pull request each
-	// is, because the installation may not see it. If GitHub refuses the installation a
-	// whole account in this way, all of its results are here. One can be counted twice.
-	Hidden int
-	// Crowded are the seconds in which so many pull requests were updated that some of
-	// them may be missing: about as many as the 1,000 results that a search gives.
+	// LeftOut counts the results that are not in PullRequests because GitHub did not give
+	// all of what was asked about them: it refused, it failed, or it gave nothing and no
+	// reason. One that several answers had is counted each time. LeftOutErr is GitHub's
+	// reason for the first that has one, with the pull request if GitHub named it, and nil
+	// if none has.
+	LeftOut    int
+	LeftOutErr error
+	// Crowded are the seconds in which about 1,000 pull requests or more were updated.
+	// That is as many as GitHub gives of one second, so some may be missing.
 	Crowded []time.Time
 }
 
@@ -61,9 +64,11 @@ type FoundPullRequest struct {
 // If a call fails, the error comes with what the calls before it found, which are the
 // pull requests that were updated last.
 //
-// A search gives 1,000 results, so more are asked for in stretches of time, each up to
-// where the one before ended. A pull request that is updated meanwhile leaves the
-// stretch that it was in, and can take the place of another there, which is then missing.
+// Each call asks for the 100 last updated up to a time, and the next goes on from about
+// where they ended. GitHub's cursor counts places in the list. A pull request that is
+// updated between two pages leaves its place, and the one that takes the place of the
+// next page's first would be missing. So the cursor is followed only where a page does
+// not show where it ended, as when a whole page was updated in one second.
 func (c *Client) SearchPullRequests(ctx context.Context, account string, since time.Time) (PullRequestSearch, error) {
 	var found PullRequestSearch
 	if !accountLogin.MatchString(account) {
@@ -76,86 +81,141 @@ func (c *Client) SearchPullRequests(ctx context.Context, account string, since t
 	seen := map[key]bool{}
 	// GitHub's times are whole seconds.
 	since = since.UTC().Truncate(time.Second)
-	updated := ">=" + searchTime(since)
-	// until is the end of the stretch, or zero for the first, which has none.
+	// until is the time up to which the query asks, or zero for the first, which has none.
+	// page is the page of the query, cursor where it begins, and times are the update
+	// times of what the query has given.
 	var until time.Time
+	var cursor any
+	var times []time.Time
+	page := 1
+	// repeats counts the calls in a row that gave little or nothing new. Without a limit
+	// the search could go on for hours where the index is behind.
+	repeats := 0
 	for {
-		stretch, whole, err := c.searchStretch(ctx, "user:"+account+" is:pr updated:"+updated+" sort:updated-desc")
-		var times []time.Time
-		for _, n := range stretch {
-			if n.hidden() {
-				found.Hidden++
-				continue
-			}
-			p := n.pullRequest()
+		updated := ">=" + searchTime(since)
+		if !until.IsZero() {
+			updated = searchTime(since) + ".." + searchTime(until)
+		}
+		answer, err := c.searchPage(ctx, "user:"+account+" is:pr updated:"+updated+" sort:updated-desc", cursor)
+		if err != nil {
+			return found, err
+		}
+		found.LeftOut += answer.leftOut
+		if found.LeftOutErr == nil {
+			found.LeftOutErr = answer.leftOutErr
+		}
+		fresh := 0
+		for _, p := range answer.found {
 			times = append(times, p.UpdatedAt)
 			if k := (key{p.RepositoryID, p.Number}); !seen[k] {
 				seen[k] = true
 				found.PullRequests = append(found.PullRequests, p)
+				fresh++
 			}
 		}
-		if err != nil || whole {
-			return found, err
+		if repeats++; fresh > len(answer.found)/2 {
+			repeats = 0
 		}
-		if len(times) == 0 {
-			return found, errors.New("GitHub gave as many results as it does for one search, and hid the pull request of each")
-		}
-		end := stretchEnd(times)
-		if !until.IsZero() && !end.Before(until) {
-			// The whole stretch is in its last second.
-			found.Crowded = append(found.Crowded, until)
-			end = until.Add(-time.Second)
-		}
-		if end.Before(since) {
+		// After its last page GitHub says that there are no more in any case.
+		if !answer.more && (page < searchPages || answer.results < 100) {
 			return found, nil
 		}
-		until = end
-		updated = searchTime(since) + ".." + searchTime(until)
+
+		end := searchedTo(times)
+		if end.Before(since) {
+			end = since
+		}
+		switch {
+		case repeats >= searchPages:
+			return found, fmt.Errorf("GitHub's search gave little or nothing new for %d calls in a row, so it was given up", repeats)
+		case len(times) > 0 && (until.IsZero() || end.Before(until)):
+			until = end
+		case page < searchPages:
+			page, cursor = page+1, answer.cursor
+			continue
+		case end.After(until):
+			// Most of the results were updated after until, and the index does not know yet.
+			// Where they stand in it cannot be told, so neither can where to go on.
+			return found, errors.New("GitHub's search is behind the changes to the pull requests that it gives, so it cannot be read to its end")
+		default:
+			found.Crowded = append(found.Crowded, until)
+			if until = until.Add(-time.Second); until.Before(since) {
+				return found, nil
+			}
+		}
+		page, cursor, times = 1, nil, nil
 	}
 }
 
-// stretchEnd gives the time up to which the next stretch goes, from the update times of
-// the results of one that did not reach the end.
+// searchedTo gives a time that the results so far reach back to, from their update times
+// in GitHub's order. Every result that is still to come is of that time or earlier.
 //
 // GitHub orders and limits the results by the time in its index. The time that it gives
 // with a pull request is the present one, and was seen to be another for about 1 result
-// in 25: later for most, and up to 10 minutes earlier for a few. So neither the last
-// result nor the earliest tells where the stretch ended. The middle one of the last 100
-// does, and the two stretches then have about 50 results in common.
-func stretchEnd(times []time.Time) time.Time {
-	last := slices.Clone(times[max(0, len(times)-100):])
+// in 25. It is later where the index does not know of the last change, which can be so
+// for many in a row after someone changes many at once: of 20 in a row, up to 10 were
+// seen. For a few it is earlier, by up to 10 minutes. So the last result does not tell
+// how far they reach. The 6th earliest of the last 20 does, unless 6 of them are too
+// early or 15 too late, and the next call then repeats about 6 results.
+func searchedTo(times []time.Time) time.Time {
+	if len(times) == 0 {
+		return time.Time{}
+	}
+	last := slices.Clone(times[max(0, len(times)-20):])
 	slices.SortFunc(last, time.Time.Compare)
-	return last[len(last)/2]
+	return last[len(last)/4]
 }
 
-// searchStretch reads the pages of one search, 1,000 results at most. whole is whether
-// that is known to be all there are, which it is not after searchPages pages. If a page
-// fails, the error comes with the results before it.
-func (c *Client) searchStretch(ctx context.Context, search string) (results []*gqlFound, whole bool, err error) {
-	vars := map[string]any{"search": search, "after": nil}
-	for page := 1; ; page++ {
-		var data struct {
-			Search *struct {
-				PageInfo gqlPageInfo `json:"pageInfo"`
-				// Nodes can hold a null, for a pull request that GitHub does not show.
-				Nodes []*gqlFound `json:"nodes"`
-			} `json:"search"`
-		}
-		if err := c.query(ctx, "search_pull_requests", "SearchPullRequests", vars, &data); err != nil {
-			return results, false, err
-		}
-		if data.Search == nil {
-			return results, false, errors.New("GitHub gave neither the results of a search nor a reason")
-		}
-		results = append(results, data.Search.Nodes...)
-		if page == searchPages {
-			return results, false, nil
-		}
-		if !data.Search.PageInfo.HasNextPage {
-			return results, true, nil
-		}
-		vars["after"] = data.Search.PageInfo.EndCursor
+// searchAnswer is one page of a search.
+type searchAnswer struct {
+	// found are the results that can be used, results is the number of all, and leftOut
+	// and leftOutErr are as in PullRequestSearch.
+	found      []FoundPullRequest
+	results    int
+	leftOut    int
+	leftOutErr error
+	// more is whether GitHub says that there is another page, and cursor where it begins.
+	more   bool
+	cursor string
+}
+
+// searchPage reads the page of a search after the cursor, or the first if it is nil. A
+// page of which nothing can be used is an error, unless GitHub only refuses to show what
+// is on it.
+func (c *Client) searchPage(ctx context.Context, search string, after any) (searchAnswer, error) {
+	var data struct {
+		Search *struct {
+			PageInfo gqlPageInfo `json:"pageInfo"`
+			// Nodes can hold a null, for a pull request that GitHub does not give.
+			Nodes []*gqlFound `json:"nodes"`
+		} `json:"search"`
 	}
+	errs, err := c.queryPart(ctx, "search_pull_requests", "SearchPullRequests", map[string]any{"search": search, "after": after}, &data)
+	if err != nil {
+		return searchAnswer{}, err
+	}
+	if data.Search == nil {
+		return searchAnswer{}, errors.New("GitHub gave neither the results of a search nor a reason")
+	}
+	a := searchAnswer{results: len(data.Search.Nodes), more: data.Search.PageInfo.HasNextPage, cursor: data.Search.PageInfo.EndCursor}
+	for i, n := range data.Search.Nodes {
+		e := slices.IndexFunc(errs, func(m GraphQLMessage) bool { return m.result() == i })
+		if e < 0 && n.usable() {
+			a.found = append(a.found, n.pullRequest())
+			continue
+		}
+		a.leftOut++
+		if e >= 0 && a.leftOutErr == nil {
+			a.leftOutErr = &GraphQLError{Errors: errs[e : e+1]}
+			if n.usable() {
+				a.leftOutErr = fmt.Errorf("%s#%d: %w", n.Repository.NameWithOwner, n.Number, a.leftOutErr)
+			}
+		}
+	}
+	if len(a.found) == 0 && slices.ContainsFunc(errs, func(m GraphQLMessage) bool { return m.Type != "FORBIDDEN" && m.Type != "NOT_FOUND" }) {
+		return searchAnswer{}, &GraphQLError{Errors: errs}
+	}
+	return a, nil
 }
 
 // searchTime writes a time as GitHub's search reads it.
@@ -166,15 +226,17 @@ func searchTime(t time.Time) string { return t.Format(time.RFC3339) }
 // change what a search asks for.
 var accountLogin = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
-// hidesResult reports whether the error says only that the app may not see one result of
-// a search. GitHub then gives null for it, also if it is the pull request's repository
-// that is hidden.
-func (m GraphQLMessage) hidesResult() bool {
-	if m.Type != "FORBIDDEN" && m.Type != "NOT_FOUND" || len(m.Path) != 3 && len(m.Path) != 4 {
-		return false
+// result gives the place on its page of the search result that the error is about, or -1
+// if it is about something else. A rate limit is never about one result.
+func (m GraphQLMessage) result() int {
+	if len(m.Path) < 3 || m.Path[0] != "search" || m.Path[1] != "nodes" || m.limitsRate() {
+		return -1
 	}
-	_, place := m.Path[2].(float64)
-	return place && m.Path[0] == "search" && m.Path[1] == "nodes" && (len(m.Path) == 3 || m.Path[3] == "repository")
+	place, ok := m.Path[2].(float64)
+	if !ok {
+		return -1
+	}
+	return int(place)
 }
 
 // gqlFound is a pull request as the SearchPullRequests query gives it.
@@ -205,9 +267,9 @@ type gqlStateCount struct {
 	Count int    `json:"count"`
 }
 
-// hidden reports whether GitHub does not say which pull request the result is.
-func (n *gqlFound) hidden() bool {
-	return n == nil || n.Repository == nil || n.Repository.DatabaseID == 0
+// usable reports whether GitHub says which pull request the result is.
+func (n *gqlFound) usable() bool {
+	return n != nil && n.Repository != nil && n.Repository.DatabaseID != 0
 }
 
 func (n *gqlFound) pullRequest() FoundPullRequest {

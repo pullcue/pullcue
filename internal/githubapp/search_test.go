@@ -24,7 +24,8 @@ var searchSince = time.Date(2026, 12, 29, 9, 0, 0, 0, time.UTC)
 type indexed struct {
 	// at is the time in the search's index, and now the one that GitHub gives with it.
 	at, now time.Time
-	hidden  bool
+	// refused is an error that GitHub gives for it, with null in its place, or empty.
+	refused string
 }
 
 // updatedAt is n pull requests, each updated a step before the one ahead of it, and the
@@ -94,11 +95,11 @@ func (s *searchFake) answer(req gqlRequest) string {
 	slices.SortStableFunc(matches, func(a, b match) int { return b.at.Compare(a.at) })
 	matches = matches[:min(len(matches), 1000)]
 	last := min(first+100, len(matches))
-	nodes, hidden := []any{}, []any{}
+	nodes, errs := []any{}, []any{}
 	for i, m := range matches[min(first, last):last] {
-		if m.hidden {
+		if m.refused != "" {
 			nodes = append(nodes, nil)
-			hidden = append(hidden, map[string]any{"type": "FORBIDDEN", "message": "x", "path": []any{"search", "nodes", i}})
+			errs = append(errs, map[string]any{"type": m.refused, "message": "x", "path": []any{"search", "nodes", i}})
 			continue
 		}
 		nodes = append(nodes, map[string]any{"number": m.number, "state": "OPEN", "updatedAt": m.now,
@@ -106,8 +107,8 @@ func (s *searchFake) answer(req gqlRequest) string {
 	}
 	answer := map[string]any{"data": map[string]any{"search": map[string]any{"nodes": nodes,
 		"pageInfo": map[string]any{"hasNextPage": last < len(matches), "endCursor": strconv.Itoa(last)}}}}
-	if len(hidden) > 0 {
-		answer["errors"] = hidden
+	if len(errs) > 0 {
+		answer["errors"] = errs
 	}
 	b, err := json.Marshal(answer)
 	if err != nil {
@@ -151,22 +152,21 @@ func TestSearchPullRequests(t *testing.T) {
 	newest := searchSince.Add(24 * time.Hour)
 	for _, tt := range []struct {
 		n int
-		// calls and searches are how many it takes.
-		calls, searches int
+		// calls is how many it takes.
+		calls int
 	}{
-		{0, 1, 1}, {1, 1, 1}, {100, 1, 1}, {101, 2, 1}, {900, 9, 1},
-		// After ten pages GitHub does not say whether there are more.
-		{950, 11, 2}, {1000, 11, 2}, {1001, 11, 2}, {1800, 19, 2}, {1950, 21, 3}, {4000, 43, 5},
+		{0, 1}, {1, 1}, {100, 1}, {101, 2}, {190, 2}, {300, 4}, {1000, 11}, {1500, 16}, {4000, 43},
 	} {
 		t.Run(strconv.Itoa(tt.n), func(t *testing.T) {
 			s := &searchFake{prs: updatedAt(newest, tt.n, 20*time.Second)}
 			got, err := s.search(t, searchSince)
-			if err != nil || got.Hidden != 0 || got.Crowded != nil {
-				t.Fatalf("err %v, %d hidden, crowded %v", err, got.Hidden, got.Crowded)
+			if err != nil || got.LeftOut != 0 || got.LeftOutErr != nil || got.Crowded != nil {
+				t.Fatalf("err %v, %d left out, crowded %v", err, got.LeftOut, got.Crowded)
 			}
 			wantFound(t, got, upTo(tt.n))
-			if s.calls != tt.calls || len(s.searches) != tt.searches {
-				t.Errorf("%d calls for %d searches, want %d for %d: %q", s.calls, len(s.searches), tt.calls, tt.searches, s.searches)
+			// None of them follows a cursor.
+			if s.calls != tt.calls || len(s.searches) != tt.calls {
+				t.Errorf("%d calls for %d searches, want %d for as many: %q", s.calls, len(s.searches), tt.calls, s.searches)
 			}
 			if want := "user:acme is:pr updated:>=2026-12-29T09:00:00Z sort:updated-desc"; s.searches[0] != want {
 				t.Errorf("searched for %q, want %q", s.searches[0], want)
@@ -200,10 +200,11 @@ func TestSearchPullRequestsInOneSecond(t *testing.T) {
 		crowded []time.Time
 	}{
 		{"fewer than a search gives", slices.Concat(updatedAt(at, 900, 0), older), searchSince, 1200, nil},
+		{"with some that are older", slices.Concat(updatedAt(at, 990, 0), older), searchSince, 1290, nil},
 		// The rest of that second cannot be reached, and what is older can.
-		{"more than a search gives", slices.Concat(updatedAt(at, 1000, 0), older), searchSince, 1300, []time.Time{at}},
+		{"as many as a search gives", slices.Concat(updatedAt(at, 1000, 0), older), searchSince, 1300, []time.Time{at}},
 		{"in the first second asked for", updatedAt(at, 1000, 0), at, 1000, []time.Time{at}},
-		{"across the end of a stretch", slices.Concat(updatedAt(at.Add(time.Hour), 700, time.Second), updatedAt(at, 600, 0), older), searchSince, 1600, nil},
+		{"after others", slices.Concat(updatedAt(at.Add(time.Hour), 700, time.Second), updatedAt(at, 600, 0), older), searchSince, 1600, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := (&searchFake{prs: tt.prs}).search(t, tt.since)
@@ -221,15 +222,21 @@ func TestSearchPullRequestsInOneSecond(t *testing.T) {
 }
 
 // The time that GitHub gives with a pull request is not always the one it is ordered by,
-// and one that is out of place at the end of a stretch must not decide where the next
-// begins.
+// and one that is out of place at the end of a page must not decide where the next call
+// goes on.
 func TestSearchPullRequestsOutOfOrder(t *testing.T) {
 	newest := searchSince.Add(24 * time.Hour)
 	r := rand.New(rand.NewPCG(1, 2))
 	for name, change := range map[string]func([]indexed){
-		"the last is newer":        func(prs []indexed) { prs[999].now = newest },
-		"the last is older":        func(prs []indexed) { prs[999].now = searchSince.Add(-time.Hour) },
-		"one of the last is older": func(prs []indexed) { prs[960].now = prs[960].now.Add(-10 * time.Minute) },
+		"the last is newer":        func(prs []indexed) { prs[99].now = newest },
+		"the last is older":        func(prs []indexed) { prs[99].now = searchSince.Add(-time.Hour) },
+		"one of the last is older": func(prs []indexed) { prs[96].now = prs[96].now.Add(-10 * time.Minute) },
+		// Someone has changed many pull requests of one repository a moment ago, as was seen.
+		"14 of the last 20 are newer": func(prs []indexed) {
+			for i := 82; i < 96; i++ {
+				prs[i].now = newest
+			}
+		},
 		"as many as were seen": func(prs []indexed) {
 			for i := range prs {
 				switch n := r.IntN(1000); {
@@ -246,7 +253,7 @@ func TestSearchPullRequestsOutOfOrder(t *testing.T) {
 			change(prs)
 			s := &searchFake{prs: prs}
 			got, err := s.search(t, searchSince)
-			if err != nil || got.Crowded != nil || s.calls > 44 {
+			if err != nil || got.Crowded != nil || s.calls > 45 {
 				t.Errorf("err %v, crowded %v, %d calls", err, got.Crowded, s.calls)
 			}
 			wantFound(t, got, upTo(4000))
@@ -254,21 +261,72 @@ func TestSearchPullRequestsOutOfOrder(t *testing.T) {
 	}
 }
 
-// A pull request that is updated between two pages goes to the front, so the next page
-// begins with one that was on the page before.
-func TestSearchPullRequestsUpdatedMeanwhile(t *testing.T) {
-	s := &searchFake{prs: updatedAt(searchSince.Add(time.Hour), 250, time.Second)}
-	s.before = func(call int) string {
-		if call == 2 {
-			s.prs[180] = indexed{at: searchSince.Add(2 * time.Hour), now: searchSince.Add(2 * time.Hour)}
+// Where the index is behind for most of the results, nothing says how far they reach.
+// The search then ends with an error within a few calls, or finds everything.
+func TestSearchPullRequestsBehind(t *testing.T) {
+	newest := searchSince.Add(24 * time.Hour)
+	behind := func(share float64, now func(r *rand.Rand, i int) time.Time) (PullRequestSearch, *searchFake, error) {
+		r := rand.New(rand.NewPCG(3, uint64(share*100)))
+		prs := updatedAt(newest, 1500, 20*time.Second)
+		for i := range prs {
+			if r.Float64() < share {
+				prs[i].now = now(r, i)
+			}
 		}
-		return ""
+		s := &searchFake{prs: prs}
+		got, err := s.search(t, searchSince)
+		return got, s, err
 	}
-	got, err := s.search(t, searchSince)
-	if err != nil {
-		t.Fatal(err)
+	for name, now := range map[string]func(*rand.Rand, int) time.Time{
+		"all at once":            func(*rand.Rand, int) time.Time { return newest.Add(time.Minute) },
+		"one each second":        func(_ *rand.Rand, i int) time.Time { return newest.Add(time.Duration(-i) * time.Second) },
+		"one each second, later": func(_ *rand.Rand, i int) time.Time { return newest.Add(time.Duration(i) * time.Second) },
+		"at any time since":      func(r *rand.Rand, i int) time.Time { return newest.Add(-r.N(time.Duration(i+1) * 20 * time.Second)) },
+	} {
+		for _, share := range []float64{0.5, 0.7, 0.8, 0.9, 0.95, 1} {
+			t.Run(fmt.Sprintf("%s, %v", name, share), func(t *testing.T) {
+				got, s, err := behind(share, now)
+				t.Logf("%d calls, found %d, crowded %v, err %v", s.calls, len(got.PullRequests), got.Crowded, err)
+				if s.calls > 55 {
+					t.Errorf("%d calls", s.calls)
+				}
+				if err == nil {
+					wantFound(t, got, upTo(1500))
+				} else if len(got.PullRequests) == 0 {
+					t.Error("what was found is not returned")
+				}
+			})
+		}
 	}
-	wantFound(t, got, slices.DeleteFunc(upTo(250), func(n int) bool { return n == 181 }))
+	// Each of these was updated in another second than the rest, so none is crowded.
+	if got, _, err := behind(1, func(_ *rand.Rand, i int) time.Time { return newest.Add(time.Duration(i) * time.Second) }); err == nil || got.Crowded != nil {
+		t.Errorf("crowded %v, err %v", got.Crowded, err)
+	}
+}
+
+// A pull request that is updated between two calls goes to the front, whether it was
+// found already or not. Every other one is found all the same.
+func TestSearchPullRequestsUpdatedMeanwhile(t *testing.T) {
+	start := searchSince.Add(20 * time.Hour)
+	for seed := range uint64(20) {
+		r := rand.New(rand.NewPCG(4, seed))
+		s := &searchFake{prs: updatedAt(start, 3000, 20*time.Second)}
+		moved := map[int]bool{}
+		s.before = func(call int) string {
+			for range 5 {
+				i, now := r.IntN(3000), start.Add(time.Duration(call)*time.Minute)
+				s.prs[i] = indexed{at: now, now: now}
+				moved[i+1] = true
+			}
+			return ""
+		}
+		got, err := s.search(t, searchSince)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got.PullRequests = slices.DeleteFunc(got.PullRequests, func(p FoundPullRequest) bool { return moved[p.Number] })
+		wantFound(t, got, slices.DeleteFunc(upTo(3000), func(n int) bool { return moved[n] }))
+	}
 }
 
 // What was read before a page that failed comes with the error.
@@ -280,8 +338,8 @@ func TestSearchPullRequestsFailsOnALaterPage(t *testing.T) {
 		limited, isQE bool
 	}{
 		{"the first page", 1, 0, `{"errors":[{"type":"INTERNAL","message":"x"}]}`, false, true},
-		{"the third page", 3, 200, `{"errors":[{"message":"Something went wrong while executing your query. This may be the result of a timeout"}]}`, false, true},
-		{"a page of the second stretch", 12, 1049, `{"data":{"search":null},"errors":[{"type":"RATE_LIMITED","message":"x"}]}`, true, true},
+		{"the third page", 3, 100 + 94, `{"errors":[{"message":"Something went wrong while executing your query. This may be the result of a timeout"}]}`, false, true},
+		{"the twelfth page", 12, 100 + 10*94, `{"data":{"search":null},"errors":[{"type":"RATE_LIMITED","message":"x"}]}`, true, true},
 		{"a page with no data and no reason", 2, 100, `{"data":{"search":null}}`, false, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -303,58 +361,79 @@ func TestSearchPullRequestsFailsOnALaterPage(t *testing.T) {
 	}
 }
 
-// A pull request that GitHub does not show is counted and does not fail the search.
-func TestSearchPullRequestsHidden(t *testing.T) {
+// A result that GitHub does not give in full is counted and left out, and the others are
+// found.
+func TestSearchPullRequestsLeftOut(t *testing.T) {
 	s := &searchFake{prs: updatedAt(searchSince.Add(time.Hour), 150, time.Second)}
-	s.prs[3].hidden, s.prs[120].hidden = true, true
+	s.prs[3].refused, s.prs[120].refused = "INTERNAL", "FORBIDDEN"
 	got, err := s.search(t, searchSince)
-	if err != nil || got.Hidden != 2 {
-		t.Errorf("err %v, %d hidden, want 2", err, got.Hidden)
+	if err != nil || got.LeftOut != 2 || got.LeftOutErr == nil {
+		t.Errorf("err %v, %d left out, for %v; want 2", err, got.LeftOut, got.LeftOutErr)
 	}
 	wantFound(t, got, slices.DeleteFunc(upTo(150), func(n int) bool { return n == 4 || n == 121 }))
 
-	// With nothing of 1,000 results to go on from, the rest cannot be asked for.
-	s = &searchFake{prs: updatedAt(searchSince.Add(time.Hour), 1200, time.Second)}
-	for i := range s.prs {
-		s.prs[i].hidden = true
+	const good = `{"number":3,"state":"OPEN","updatedAt":"2026-12-30T02:00:00Z","repository":{"databaseId":5,"nameWithOwner":"acme/api"}}`
+	const other = `{"number":4,"state":"OPEN","updatedAt":"2026-12-30T01:00:00Z","repository":{"databaseId":5,"nameWithOwner":"acme/api"}}`
+	search := func(t *testing.T, first, second, errs string) (PullRequestSearch, error) {
+		f := newFake(t)
+		f.handleGraphQL(func(gqlRequest) string {
+			return fmt.Sprintf(`{"data":{"search":{"pageInfo":{"hasNextPage":false,"endCursor":"x"},"nodes":[%s,%s]}},"errors":[%s]}`, first, second, errs)
+		})
+		return f.app().Client(7).SearchPullRequests(context.Background(), "acme", searchSince)
 	}
-	if got, err := s.search(t, searchSince); err == nil || got.Hidden != 1000 || len(got.PullRequests) != 0 {
-		t.Errorf("all hidden: %d found, %d hidden, err %v", len(got.PullRequests), got.Hidden, err)
-	}
-
-	const shown = `{"number":3,"state":"OPEN","updatedAt":"2026-12-30T02:00:00Z","repository":{"databaseId":5,"nameWithOwner":"acme/api"}}`
 	for _, tt := range []struct {
 		name, node, errors string
-		failed             bool
+		// reason is what LeftOutErr says.
+		reason string
 	}{
-		{"null, with no error", `null`, ``, false},
-		{"not a pull request", `{}`, ``, false},
-		{"no repository", `{"number":4,"state":"OPEN","updatedAt":"2026-12-30T01:00:00Z","repository":null}`, ``, false},
-		{"a repository with no ID", `{"number":4,"state":"OPEN","updatedAt":"2026-12-30T01:00:00Z","repository":{"databaseId":null}}`, ``, false},
-		{"its repository is hidden", `null`, `{"type":"NOT_FOUND","path":["search","nodes",1,"repository"],"message":"x"}`, false},
-		// That says nothing of what the installation may see, so asking again can help.
-		{"GitHub fails for one", `null`, `{"type":"INTERNAL","path":["search","nodes",1],"message":"x"}`, true},
-		{"the checks are refused", `null`, `{"type":"FORBIDDEN","path":["search","nodes",1,"statusCheckRollup"],"message":"x"}`, true},
-		{"the search is refused", `null`, `{"type":"FORBIDDEN","path":["search"],"message":"x"}`, true},
-		{"one hidden, and a rate limit", `null`, `{"type":"FORBIDDEN","path":["search","nodes",1],"message":"x"},{"type":"RATE_LIMITED","message":"x"}`, true},
+		{"null, with no error", `null`, ``, "<nil>"},
+		{"not a pull request", `{}`, ``, "<nil>"},
+		{"no repository", `{"number":4,"state":"OPEN","updatedAt":"2026-12-30T01:00:00Z","repository":null}`, ``, "<nil>"},
+		{"a repository with no ID", `{"number":4,"state":"OPEN","updatedAt":"2026-12-30T01:00:00Z","repository":{"databaseId":null}}`, ``, "<nil>"},
+		{"its repository is hidden", `null`, `{"type":"NOT_FOUND","path":["search","nodes",1,"repository"],"message":"no such repository"}`, "GitHub GraphQL: no such repository"},
+		{"GitHub fails for one", `null`, `{"type":"INTERNAL","path":["search","nodes",1],"message":"x"}`, "GitHub GraphQL: x"},
+		// The number of failed checks would be read as 0.
+		{"its checks fail", other, `{"type":"INTERNAL","path":["search","nodes",1,"statusCheckRollup"],"message":"Something went wrong"}`, "acme/api#4: GitHub GraphQL: Something went wrong"},
+		{"its checks are refused, and more", other, `{"type":"FORBIDDEN","path":["search","nodes",1,"statusCheckRollup","contexts"],"message":"a"},{"type":"INTERNAL","path":["search","nodes",1,"state"],"message":"b"}`, "acme/api#4: GitHub GraphQL: a"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			f := newFake(t)
-			f.handleGraphQL(func(gqlRequest) string {
-				return fmt.Sprintf(`{"data":{"search":{"pageInfo":{"hasNextPage":false,"endCursor":"x"},"nodes":[%s,%s]}},"errors":[%s]}`, shown, tt.node, tt.errors)
-			})
-			got, err := f.app().Client(7).SearchPullRequests(context.Background(), "acme", searchSince)
-			if tt.failed {
-				if err == nil || len(got.PullRequests) != 0 {
-					t.Errorf("found %+v, err %v", got, err)
-				}
-				return
-			}
-			if err != nil || got.Hidden != 1 {
-				t.Errorf("err %v, %d hidden", err, got.Hidden)
+			got, err := search(t, good, tt.node, tt.errors)
+			if err != nil || got.LeftOut != 1 || fmt.Sprint(got.LeftOutErr) != tt.reason {
+				t.Errorf("err %v, %d left out, for %v; want 1, for %s", err, got.LeftOut, got.LeftOutErr, tt.reason)
 			}
 			wantFound(t, got, []int{3})
 		})
+	}
+
+	const refused0, refused1 = `{"type":"FORBIDDEN","path":["search","nodes",0],"message":"x"}`, `{"type":"NOT_FOUND","path":["search","nodes",1],"message":"x"}`
+	if got, err := search(t, `null`, `null`, refused0+","+refused1); err != nil || got.LeftOut != 2 || got.LeftOutErr == nil {
+		t.Errorf("a page that is refused: err %v, %d left out, for %v; want 2", err, got.LeftOut, got.LeftOutErr)
+	}
+	for name, errs := range map[string]string{
+		"nothing but errors":         refused0 + `,{"type":"INTERNAL","path":["search","nodes",1],"message":"x"}`,
+		"the search is refused":      `{"type":"FORBIDDEN","path":["search"],"message":"x"}`,
+		"one refused and a limit":    refused0 + `,{"type":"RATE_LIMITED","message":"x"}`,
+		"a limit in place of a node": `{"path":["search","nodes",0],"message":"You have exceeded a secondary rate limit"}`,
+	} {
+		first, second := good, other
+		if name == "nothing but errors" {
+			first, second = `null`, `null`
+		}
+		got, err := search(t, first, second, errs)
+		if _, isQE := errors.AsType[*GraphQLError](err); !isQE || IsRateLimited(err) != strings.Contains(name, "limit") || len(got.PullRequests) != 0 {
+			t.Errorf("%s: found %+v, err %v", name, got, err)
+		}
+	}
+}
+
+// If GitHub refuses every result, the search ends after the pages of one query.
+func TestSearchPullRequestsAllRefused(t *testing.T) {
+	s := &searchFake{prs: updatedAt(searchSince.Add(time.Hour), 1200, time.Second)}
+	for i := range s.prs {
+		s.prs[i].refused = "FORBIDDEN"
+	}
+	if got, err := s.search(t, searchSince); err == nil || got.LeftOut != 1000 || len(got.PullRequests) != 0 || s.calls != 10 {
+		t.Errorf("found %d, %d left out, err %v, in %d calls", len(got.PullRequests), got.LeftOut, err, s.calls)
 	}
 }
 
