@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -69,6 +70,15 @@ type hook struct {
 
 // event is the webhook's event.
 func (h hook) event() string { event, _, _ := strings.Cut(h.file, "."); return event }
+
+// ended gives the webhook of a workflow run the present as the run's start and its end.
+func (h hook) ended() hook {
+	if h.event() == "workflow_run" {
+		h.set = maps.Clone(h.set)
+		h.set["workflow_run.run_started_at"], h.set["workflow_run.updated_at"] = time.Now().UTC(), time.Now().UTC()
+	}
+	return h
+}
 
 func (h hook) body(t *testing.T) []byte {
 	t.Helper()
@@ -293,6 +303,7 @@ func (h *hub) send(k hook) (guid string, code int) {
 		h.hooks = map[string]hook{}
 	}
 	guid = "guid-" + strconv.Itoa(len(h.hooks)+1)
+	k = k.ended()
 	h.hooks[guid] = k
 	if k.event() == "workflow_run" {
 		e, err := githubapp.ParseEvent(k.event(), k.body(h.t))
@@ -615,10 +626,10 @@ var (
 	statusBad  = hook{"status", map[string]any{"sha": wholeHead}}
 )
 
-// runFails is the webhook of a workflow run on the merge commit that failed. The
-// bubble's clock begins at midnight on 1 January 2000.
+// runFails is the webhook of a workflow run on the merge commit that failed. It gets
+// its times when it is sent.
 var runFails = hook{"workflow_run.completed.failure", map[string]any{"workflow_run.head_sha": wholeMerge, "workflow_run.head_branch": "main",
-	"workflow_run.name": "deploy", "workflow_run.run_started_at": "2000-01-01T00:30:00Z"}}
+	"workflow_run.name": "deploy"}}
 
 const (
 	approvedLine = "DM: PR 7 is fully approved!"
@@ -708,8 +719,7 @@ var stories = []story{
 // waits for labels included.
 const settled = router.LabelsWait + 3*pass.WaitInterval
 
-// begin gives the site what the story has before it, and gets to the time that
-// the stories' workflow runs start at.
+// begin gives the site what the story has before it, and lets some rounds go by.
 func (y story) begin(t *testing.T, s *site) {
 	t.Helper()
 	for _, r := range y.rules {
@@ -780,7 +790,7 @@ func TestWholeAtOnce(t *testing.T) {
 				y.begin(t, s)
 				for i, x := range y.steps {
 					s.hub.change(wholeNumber, x.change)
-					body := x.hook.body(t)
+					body := x.hook.ended().body(t)
 					var sent sync.WaitGroup
 					for n := range 4 {
 						to := []http.Handler{a.handler, b.handler}[n%2]

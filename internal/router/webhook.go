@@ -127,6 +127,11 @@ func NoChecks(a Author, pr records.PullRequest) []Skipped {
 // start time, so a redelivered webhook is judged as the original was.
 const PostMergeWindow = 24 * time.Hour
 
+// beforeMerge is how long before a merge a workflow run may have started and still count
+// as one that came after it, because the two times can be from different clocks of
+// GitHub's.
+const beforeMerge = time.Minute
+
 // RunFailed reports whether a workflow_run webhook says that the run completed
 // and failed. A run that was cancelled or skipped has not failed.
 func RunFailed(run githubapp.WorkflowRunEvent) bool {
@@ -140,7 +145,13 @@ func RunOf(e githubapp.WorkflowRunEvent) records.FailedRun {
 
 // NotAfterMerge says why a workflow run does not count as one that a merged pull
 // request led to, or gives an empty text if it does: it ran on the merge commit,
-// on the base branch, and started within PostMergeWindow of the merge.
+// on the base branch, and started within PostMergeWindow after the merge. A merge commit
+// can have been on a branch of the same name before, such as the main of a fork that is
+// merged by a fast-forward, and the runs from then are not the merge's.
+//
+// The start is that of the run's latest attempt. So a run from before the merge that
+// someone ran again after it counts, and one of the merge's that is run again more than a
+// day later does not.
 func NotAfterMerge(pr records.PullRequest, run records.FailedRun) string {
 	switch {
 	case pr.MergeSHA != run.Commit:
@@ -149,6 +160,8 @@ func NotAfterMerge(pr records.PullRequest, run records.FailedRun) string {
 		return "the workflow did not run on the base branch"
 	case pr.MergedAt.IsZero() || run.StartedAt.IsZero() || run.StartedAt.Sub(pr.MergedAt) > PostMergeWindow:
 		return "the workflow started too long after the merge"
+	case pr.MergedAt.Sub(run.StartedAt) > beforeMerge:
+		return "the workflow started before the merge"
 	}
 	return ""
 }
@@ -177,9 +190,9 @@ func (p *pass) addRun() {
 }
 
 // tellRun queues the workflow run for each destination of the author that has not been
-// told of it, if the merge led to it and they do not ignore the workflow. The rounds hand
-// a run over again about once an hour, and one that was told then writes nothing. The
-// record's labels are the ones that the pull request had when it merged.
+// told of it, if the merge led to it and they do not ignore the workflow. The rounds can
+// hand a run over many times, and one that was told then writes nothing. The record's
+// labels are the ones that the pull request had when it merged.
 func (p *pass) tellRun() {
 	why := "the pull request has not merged"
 	if p.next.State == records.PRMerged {
