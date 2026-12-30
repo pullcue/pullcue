@@ -9,6 +9,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
+	"strings"
+	"time"
 )
 
 // Error is an answer from GitHub's API that is not a success. A rate limit
@@ -22,9 +25,12 @@ type Error struct {
 	// Message is GitHub's explanation, when it gave one.
 	Message string
 	// RateLimited is whether GitHub refused the call for a rate limit: it
-	// answered 429, or 403 and said that no calls are left or when to try
-	// again.
+	// answered 429, or 403 and said that no calls are left, when to try again,
+	// or in its message that a rate limit is the reason.
 	RateLimited bool
+	// LimitedUntil is when a call can be made again, if RateLimited is true. See
+	// RateLimitedUntil.
+	LimitedUntil time.Time
 }
 
 func (e *Error) Error() string {
@@ -35,6 +41,22 @@ func (e *Error) Error() string {
 	return s
 }
 
+// ErrInstallationGone means that GitHub gives no token for an installation because
+// it has none with that ID, as after the app is uninstalled.
+var ErrInstallationGone = errors.New("the GitHub App has no such installation")
+
+// ErrInstallationSuspended means that GitHub refuses an installation's call, the one
+// for its token included, because the installation is suspended. The error that
+// matches it is an *Error.
+var ErrInstallationSuspended = errors.New("the installation is suspended")
+
+// Is makes GitHub's answer about a suspended installation match
+// ErrInstallationSuspended. Only the message tells it from any other 403.
+func (e *Error) Is(target error) bool {
+	return target == ErrInstallationSuspended && e.Status == http.StatusForbidden &&
+		strings.Contains(e.Message, "installation has been suspended")
+}
+
 // IsNotFound reports whether err is GitHub answering 404.
 func IsNotFound(err error) bool { return hasStatus(err, http.StatusNotFound) }
 
@@ -42,11 +64,26 @@ func IsNotFound(err error) bool { return hasStatus(err, http.StatusNotFound) }
 // when it refuses the credentials a call was made with.
 func IsUnauthorized(err error) bool { return hasStatus(err, http.StatusUnauthorized) }
 
-// IsRateLimited reports whether err is GitHub refusing a call for a rate
-// limit.
+// IsRateLimited reports whether err is GitHub refusing a call or a query for a
+// rate limit.
 func IsRateLimited(err error) bool {
-	e, ok := errors.AsType[*Error](err)
-	return ok && e.RateLimited
+	_, limited := RateLimitedUntil(err)
+	return limited
+}
+
+// RateLimitedUntil reports whether err is GitHub refusing a call or a query for a
+// rate limit, and until when. If GitHub names no time, until is a minute after its
+// answer, the least that its documentation asks for. The documentation also asks
+// for a longer wait each time that a call is refused again, which is left to the
+// caller.
+func RateLimitedUntil(err error) (until time.Time, limited bool) {
+	if e, ok := errors.AsType[*Error](err); ok && e.RateLimited {
+		return e.LimitedUntil, true
+	}
+	if e, ok := errors.AsType[*GraphQLError](err); ok && e.rateLimited() {
+		return e.LimitedUntil, true
+	}
+	return time.Time{}, false
 }
 
 func hasStatus(err error, status int) bool {
@@ -57,15 +94,10 @@ func hasStatus(err error, status int) bool {
 // maxErrorBody is as much of an error's body as is read for its message.
 const maxErrorBody = 64 << 10
 
-// newError builds the error for a response that is not a success.
-func newError(method, path string, resp *http.Response) *Error {
+// newError builds the error for a response, received at now, that is not a
+// success.
+func newError(method, path string, resp *http.Response, now time.Time) *Error {
 	e := &Error{Method: method, Path: path, Status: resp.StatusCode}
-	switch resp.StatusCode {
-	case http.StatusTooManyRequests:
-		e.RateLimited = true
-	case http.StatusForbidden:
-		e.RateLimited = resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.Header.Get("Retry-After") != ""
-	}
 	var body struct {
 		Message string `json:"message"`
 	}
@@ -73,5 +105,52 @@ func newError(method, path string, resp *http.Response) *Error {
 	if json.Unmarshal(data, &body) == nil {
 		e.Message = body.Message
 	}
+	switch resp.StatusCode {
+	case http.StatusTooManyRequests:
+		e.RateLimited = true
+	case http.StatusForbidden:
+		e.RateLimited = resp.Header.Get(remainingHeader) == "0" || resp.Header.Get(retryAfterHeader) != "" || namesRateLimit(e.Message)
+	}
+	if e.RateLimited {
+		e.LimitedUntil = limitedUntil(resp.Header, now)
+	}
 	return e
+}
+
+// The headers in which GitHub says how many calls are left and when to call again.
+const (
+	limitHeader      = "X-RateLimit-Limit"
+	remainingHeader  = "X-RateLimit-Remaining"
+	resetHeader      = "X-RateLimit-Reset"
+	retryAfterHeader = "Retry-After"
+)
+
+// namesRateLimit reports whether GitHub's message gives a rate limit as the reason
+// for a refusal. A refusal for a secondary limit can come without any header that
+// says so. One seen on 2026-12-29 began "API rate limit exceeded for integration ID".
+func namesRateLimit(message string) bool {
+	return strings.Contains(strings.ToLower(message), "rate limit")
+}
+
+// unnamedWait is how long a rate limit is taken to hold if GitHub does not say.
+const unnamedWait = time.Minute
+
+// limitedUntil gives the time until which a rate limit holds, from the headers of
+// the answer that said so, received at now. The time at which the count starts again
+// matters only if no calls are left: GitHub sends it with every answer. If both
+// headers name a time, both limits hold, so it is the later one.
+func limitedUntil(h http.Header, now time.Time) time.Time {
+	var until time.Time
+	if seconds, err := strconv.Atoi(h.Get(retryAfterHeader)); err == nil {
+		until = now.Add(time.Duration(seconds) * time.Second)
+	}
+	if h.Get(remainingHeader) == "0" {
+		if reset, err := strconv.ParseInt(h.Get(resetHeader), 10, 64); err == nil && time.Unix(reset, 0).After(until) {
+			until = time.Unix(reset, 0)
+		}
+	}
+	if !until.After(now) {
+		return now.Add(unnamedWait)
+	}
+	return until
 }

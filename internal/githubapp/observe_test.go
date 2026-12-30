@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 )
@@ -21,6 +20,7 @@ import (
 func TestObserve(t *testing.T) {
 	f := newFake(t)
 	limit := func(w http.ResponseWriter, resource, remaining string) {
+		w.Header().Set("X-RateLimit-Limit", map[string]string{"core": "5000", "graphql": "6000"}[resource])
 		w.Header().Set("X-RateLimit-Resource", resource)
 		w.Header().Set("X-RateLimit-Remaining", remaining)
 		w.Header().Set("X-RateLimit-Reset", "1700000000")
@@ -62,7 +62,7 @@ func TestObserve(t *testing.T) {
 		if !l.Reset.Equal(time.Unix(1700000000, 0)) {
 			t.Errorf("reset at %v", l.Reset)
 		}
-		limits = append(limits, fmt.Sprint(l.Installation, l.Resource, l.Remaining))
+		limits = append(limits, fmt.Sprintf("%d %s %d of %d", l.Installation, l.Resource, l.Remaining, l.Total))
 	}
 	c := a.Client(7)
 	ctx := context.Background()
@@ -84,16 +84,28 @@ func TestObserve(t *testing.T) {
 	if !slices.Equal(calls, wantCalls) {
 		t.Errorf("calls\n%q, want\n%q", calls, wantCalls)
 	}
-	g := "7 graphql 9"
-	wantLimits := []string{"7 core 41", "7 core 40", "7 core 0", g, g, g, g}
-	for i := range wantLimits {
-		wantLimits[i] = strings.ReplaceAll(wantLimits[i], " ", "")
-	}
-	for i := range limits {
-		limits[i] = strings.ReplaceAll(limits[i], " ", "")
-	}
+	g := "7 graphql 9 of 6000"
+	wantLimits := []string{"7 core 41 of 5000", "7 core 40 of 5000", "7 core 0 of 5000", g, g, g, g}
 	if !slices.Equal(limits, wantLimits) {
 		t.Errorf("limits %q, want %q", limits, wantLimits)
+	}
+}
+
+// A limit whose total GitHub leaves out is still reported.
+func TestObserveLimitWithoutTotal(t *testing.T) {
+	f := newFake(t)
+	f.handle("GET /repos/{owner}/{name}", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-RateLimit-Resource", "core")
+		w.Header().Set("X-RateLimit-Remaining", "41")
+		w.Header().Set("X-RateLimit-Reset", "1700000000")
+		_, _ = io.WriteString(w, `{"id":5}`)
+	})
+	a := f.app()
+	var got []Limit
+	a.ObserveLimit = func(l Limit) { got = append(got, l) }
+	_, _, _ = a.Client(7).Repository(context.Background(), "o", "r")
+	if want := []Limit{{Installation: 7, Resource: "core", Remaining: 41, Reset: time.Unix(1700000000, 0)}}; !slices.Equal(got, want) {
+		t.Errorf("limits %+v, want %+v", got, want)
 	}
 }
 

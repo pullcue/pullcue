@@ -147,7 +147,7 @@ type App struct {
 	now     func() time.Time
 
 	// Observe, if set, is told of each call to GitHub, and ObserveLimit of how
-	// many calls GitHub says an installation has left. Set them before the first
+	// many calls GitHub says an installation has left, and of how many. Set them before the first
 	// call.
 	Observe      Observer
 	ObserveLimit func(Limit)
@@ -356,8 +356,9 @@ type cachedToken struct {
 
 // installationToken returns a token for the installation, from the cache
 // unless it has less than tokenRenewal left. GitHub answers 404 for an
-// installation that is gone. The error does not match IsNotFound, because the call
-// that the token was for would then seem to have found nothing.
+// installation that is gone. The error matches ErrInstallationGone and not
+// IsNotFound, because the call that the token was for would then seem to have found
+// nothing.
 func (a *App) installationToken(ctx context.Context, installation int64) (string, error) {
 	a.mu.Lock()
 	t := a.tokens[installation]
@@ -383,7 +384,7 @@ func (a *App) installationToken(ctx context.Context, installation int64) (string
 	}
 	path := "/app/installations/" + strconv.FormatInt(installation, 10) + "/access_tokens"
 	if _, err := a.asApp(ctx, "create_installation_token", http.MethodPost, path, nil, &resp); IsNotFound(err) {
-		return "", fmt.Errorf("GitHub gives no token for installation %d: %s", installation, err.Error())
+		return "", fmt.Errorf("GitHub gives no token for installation %d: %s: %w", installation, err.Error(), ErrInstallationGone)
 	} else if err != nil {
 		return "", err
 	}
@@ -456,7 +457,7 @@ func (a *App) send(ctx context.Context, method, target string, creds credentials
 		return nil, fmt.Errorf("GitHub %s %s: it was redirected and not made", method, path)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, newError(method, path, resp)
+		return nil, newError(method, path, resp, a.now())
 	}
 	if out != nil {
 		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {

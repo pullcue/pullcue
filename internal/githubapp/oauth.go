@@ -104,7 +104,7 @@ func (o *OAuth) token(ctx context.Context, code string) (string, error) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return "", newError(http.MethodPost, tokenPath, resp)
+		return "", newError(http.MethodPost, tokenPath, resp, time.Now())
 	}
 	// GitHub answers a refused code with 200 and an error field.
 	var body struct {
@@ -142,7 +142,7 @@ func (o *OAuth) user(ctx context.Context, token string) (Account, error) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return Account{}, newError(http.MethodGet, "/user", resp)
+		return Account{}, newError(http.MethodGet, "/user", resp, time.Now())
 	}
 	var acct Account
 	if err := json.NewDecoder(resp.Body).Decode(&acct); err != nil {

@@ -41,35 +41,34 @@ func outcome(err error) string {
 	if IsRateLimited(err) {
 		return callRateLimited
 	}
-	if e, ok := errors.AsType[*GraphQLError](err); ok {
-		switch {
-		case e.notFound():
-			return callNotFound
-		case e.rateLimited():
-			return callRateLimited
-		}
+	if e, ok := errors.AsType[*GraphQLError](err); ok && e.notFound() {
+		return callNotFound
 	}
 	return callFailed
 }
 
 // rateLimited reports whether GitHub refused a query for a rate limit, which it
-// can do with the status 200.
+// can do with the status 200. The errors for a secondary limit have no type that
+// GitHub documents, so the message is looked at too.
 func (e *GraphQLError) rateLimited() bool {
 	for _, m := range e.Errors {
-		if m.Type == "RATE_LIMITED" || m.Type == "RATE_LIMIT" {
+		if m.Type == "RATE_LIMITED" || m.Type == "RATE_LIMIT" || namesRateLimit(m.Message) {
 			return true
 		}
 	}
 	return false
 }
 
-// Limit is how many calls GitHub says an installation has left.
+// Limit is how many calls GitHub says an installation has left, and of how many.
 type Limit struct {
 	Installation int64
 	// Resource is which of GitHub's limits it is: core for the REST API, graphql
 	// for the GraphQL API. Each has a count of its own.
 	Resource  string
 	Remaining int
+	// Total is how many calls the installation has from one reset to the next, or 0
+	// if GitHub does not say.
+	Total int
 	// Reset is when the count starts again.
 	Reset time.Time
 }
@@ -81,10 +80,11 @@ func (a *App) observeLimit(installation int64, h http.Header) {
 		return
 	}
 	resource := h.Get("X-RateLimit-Resource")
-	remaining, err := strconv.Atoi(h.Get("X-RateLimit-Remaining"))
-	reset, rerr := strconv.ParseInt(h.Get("X-RateLimit-Reset"), 10, 64)
+	remaining, err := strconv.Atoi(h.Get(remainingHeader))
+	reset, rerr := strconv.ParseInt(h.Get(resetHeader), 10, 64)
 	if err != nil || rerr != nil || resource != "core" && resource != "graphql" {
 		return
 	}
-	a.ObserveLimit(Limit{Installation: installation, Resource: resource, Remaining: remaining, Reset: time.Unix(reset, 0)})
+	total, _ := strconv.Atoi(h.Get(limitHeader))
+	a.ObserveLimit(Limit{Installation: installation, Resource: resource, Remaining: remaining, Total: total, Reset: time.Unix(reset, 0)})
 }

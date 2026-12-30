@@ -34,7 +34,7 @@ const formTimeout = 5 * time.Second
 func NewRegistrar(apiURL string) *Registrar {
 	web := httpclient.New(formTimeout)
 	web.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &Registrar{app: &App{api: strings.TrimRight(apiURL, "/"), http: httpclient.New(callTimeout)}, web: web}
+	return &Registrar{app: &App{api: strings.TrimRight(apiURL, "/"), http: httpclient.New(callTimeout), now: time.Now}, web: web}
 }
 
 // NoSuchForm reports whether GitHub says there is no page at the address of an
@@ -127,7 +127,7 @@ func (r *Registrar) Convert(ctx context.Context, code string) (CreatedApp, error
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusCreated {
-		return CreatedApp{}, newError(http.MethodPost, conversionPath, resp)
+		return CreatedApp{}, newError(http.MethodPost, conversionPath, resp, r.app.now())
 	}
 	var body struct {
 		ID            int64   `json:"id"`

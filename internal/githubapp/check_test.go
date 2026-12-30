@@ -610,13 +610,15 @@ func TestCheckPublicKept(t *testing.T) {
 	status, retry = 429, false
 	check("public, then too many requests", 9, true, false)
 	status = 403
-	check("public, then refused for another reason", 10, false, true)
+	check("public, then a rate limit that only the message names", 10, true, false)
+	body = `{"message":"Forbidden"}`
+	check("public, then refused for another reason", 11, false, true)
 	status = 500
-	check("public, then failing", 11, false, true)
+	check("public, then failing", 12, false, true)
 
 	// The answer about one app says nothing about another, by ID or slug.
 	status, body = 200, `{"id":7,"slug":"pullcue-acme"}`
-	check("public once more", 12, true, false)
+	check("public once more", 13, true, false)
 	status, limited = 403, true
 	for _, other := range []struct{ name, from, to string }{
 		{"another ID", `"id":7`, `"id":9`},

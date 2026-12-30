@@ -140,6 +140,9 @@ func (c Check) Failed() bool {
 // without success.
 type GraphQLError struct {
 	Errors []GraphQLMessage
+	// LimitedUntil is when a query can be made again, if GitHub refused this one for
+	// a rate limit, and zero otherwise. See RateLimitedUntil.
+	LimitedUntil time.Time
 }
 
 // GraphQLMessage is one error in a GraphQL answer.
@@ -317,11 +320,16 @@ func (a *App) graph(ctx context.Context, creds credentials, operation string, va
 		Data   json.RawMessage  `json:"data"`
 		Errors []GraphQLMessage `json:"errors"`
 	}
-	if _, err := a.send(ctx, http.MethodPost, a.graphQL, creds, req, &resp); err != nil {
+	h, err := a.send(ctx, http.MethodPost, a.graphQL, creds, req, &resp)
+	if err != nil {
 		return err
 	}
 	if slices.ContainsFunc(resp.Errors, func(m GraphQLMessage) bool { return !m.hidesReviewer() }) {
-		return &GraphQLError{Errors: resp.Errors}
+		e := &GraphQLError{Errors: resp.Errors}
+		if e.rateLimited() {
+			e.LimitedUntil = limitedUntil(h, a.now())
+		}
+		return e
 	}
 	if err := json.Unmarshal(resp.Data, out); err != nil {
 		return fmt.Errorf("GitHub GraphQL %s: decoding the answer: %w", operation, err)
