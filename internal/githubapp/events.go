@@ -176,6 +176,18 @@ type (
 		Installation wireInstallation `json:"installation"`
 		Repository   wireRepo         `json:"repository"`
 	}
+	// wireWorkflowRun is a workflow run, which the API's list gives with the same
+	// fields as a webhook.
+	wireWorkflowRun struct {
+		ID           int64     `json:"id"`
+		Name         string    `json:"name"`
+		HeadSHA      string    `json:"head_sha"`
+		HeadBranch   string    `json:"head_branch"`
+		Conclusion   string    `json:"conclusion"`
+		RunStartedAt time.Time `json:"run_started_at"`
+		UpdatedAt    wireTime  `json:"updated_at"`
+		HTMLURL      string    `json:"html_url"`
+	}
 	// wireFrom is where a payload may name the account it comes from.
 	wireFrom struct {
 		Installation struct {
@@ -359,25 +371,20 @@ func parseStatus(body []byte) (Event, error) {
 func parseWorkflowRun(body []byte) (Event, error) {
 	var p struct {
 		wireCommon
-		WorkflowRun struct {
-			ID           int64     `json:"id"`
-			Name         string    `json:"name"`
-			HeadSHA      string    `json:"head_sha"`
-			HeadBranch   string    `json:"head_branch"`
-			Conclusion   string    `json:"conclusion"`
-			RunStartedAt time.Time `json:"run_started_at"`
-			UpdatedAt    wireTime  `json:"updated_at"`
-			HTMLURL      string    `json:"html_url"`
-		} `json:"workflow_run"`
+		WorkflowRun wireWorkflowRun `json:"workflow_run"`
 	}
 	if err := json.Unmarshal(body, &p); err != nil {
 		return nil, err
 	}
-	r := p.WorkflowRun
+	return p.WorkflowRun.event(p.Action, p.Installation.ID, p.Repository), nil
+}
+
+// event is the event of a webhook about the run.
+func (r wireWorkflowRun) event(action string, installation int64, repo wireRepo) WorkflowRunEvent {
 	return WorkflowRunEvent{
-		Action:         p.Action,
-		InstallationID: p.Installation.ID,
-		Repository:     p.Repository.ref(),
+		Action:         action,
+		InstallationID: installation,
+		Repository:     repo.ref(),
 		RunID:          r.ID,
 		Name:           r.Name,
 		HeadSHA:        r.HeadSHA,
@@ -386,7 +393,7 @@ func parseWorkflowRun(body []byte) (Event, error) {
 		StartedAt:      r.RunStartedAt,
 		UpdatedAt:      r.UpdatedAt.Time,
 		URL:            r.HTMLURL,
-	}, nil
+	}
 }
 
 func parseInstallation(body []byte) (Event, error) {

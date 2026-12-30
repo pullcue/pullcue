@@ -1,0 +1,32 @@
+{
+  "total_count": 1,
+  "workflow_runs": [
+    {
+      "id": 52548059343,
+      "name": "post-merge",
+      "head_branch": "main",
+      "head_sha": "a4396e3a382a997393f163b7504f6d8a18db5236",
+      "path": ".github/workflows/post-merge.yml",
+      "display_title": "Merge pull request #4",
+      "event": "push",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_attempt": 1,
+      "run_started_at": "2026-12-29T15:04:30Z",
+      "created_at": "2026-12-29T15:04:30Z",
+      "updated_at": "2026-12-29T15:04:43Z",
+      "html_url": "https://github.com/pullcue/outage-test/actions/runs/52548059343",
+      "repository": {
+        "id": 1516768902,
+        "name": "outage-test",
+        "full_name": "pullcue/outage-test",
+        "private": false,
+        "owner": {
+          "login": "pullcue",
+          "id": 370073078,
+          "type": "Organization"
+        }
+      }
+    }
+  ]
+}

@@ -415,6 +415,41 @@ func TestLiveUpdatedPullRequests(t *testing.T) {
 	}
 }
 
+// TestLiveFinishedRuns lists the workflow runs on the merge commit of a pull request of
+// pullcue/outage-test, one of which failed. It changes nothing.
+func TestLiveFinishedRuns(t *testing.T) {
+	a, _ := liveApp(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	inst, ok, err := a.RepositoryInstallation(ctx, "pullcue", "outage-test")
+	if err != nil || !ok {
+		t.Fatalf("the repository's installation: %v, installed %v", err, ok)
+	}
+	c := a.Client(inst.ID)
+	pr, ok, err := c.PullRequest(ctx, "pullcue", "outage-test", 4, false)
+	if err != nil || !ok || pr.State != PRMerged || pr.MergeSHA != mergeCommitRun.HeadSHA || pr.BaseBranch != mergeCommitRun.HeadBranch {
+		t.Fatalf("pull request 4: %+v, ok %v, err %v", pr, ok, err)
+	}
+	runs, ok, err := c.FinishedRuns(ctx, "pullcue", "outage-test", pr.MergeSHA)
+	if err != nil || !ok {
+		t.Fatalf("its runs: ok %v, err %v", ok, err)
+	}
+	for _, r := range runs {
+		t.Logf("run %+v", r)
+	}
+	want := mergeCommitRun
+	want.InstallationID = inst.ID
+	if !slices.Contains(runs, want) {
+		t.Errorf("runs %+v, want %+v among them", runs, want)
+	}
+	if runs, ok, err := c.FinishedRuns(ctx, "pullcue", "outage-test", "0000000000000000000000000000000000000000"); err != nil || !ok || len(runs) != 0 {
+		t.Errorf("an unknown commit: %d runs, ok %v, err %v", len(runs), ok, err)
+	}
+	if _, ok, err := c.FinishedRuns(ctx, "pullcue", "no-such-repository-here", pr.MergeSHA); err != nil || ok {
+		t.Errorf("an unknown repository: ok %v, err %v", ok, err)
+	}
+}
+
 // TestLiveCheck checks the development app: GitHub accepts it, its
 // registration is as this release needs, and it is installed once, on two
 // repositories.

@@ -26,6 +26,17 @@ func prEvent(action string, number int) PullRequestEvent {
 	return PullRequestEvent{Action: action, InstallationID: sandboxInstallation, Repository: sandbox, Number: number, Author: squirrel}
 }
 
+// mergeCommitRun is a failed run on a merge commit, as its webhook and GitHub's list
+// of runs both give it.
+var mergeCommitRun = WorkflowRunEvent{
+	Action: "completed", InstallationID: sandboxInstallation,
+	Repository: RepoRef{ID: 1516768902, Owner: "pullcue", Name: "outage-test", OwnerType: "Organization"},
+	RunID:      52548059343, Name: "post-merge", HeadSHA: "a4396e3a382a997393f163b7504f6d8a18db5236", HeadBranch: "main", Conclusion: "failure",
+	StartedAt: time.Date(2026, 12, 29, 15, 4, 30, 0, time.UTC),
+	UpdatedAt: time.Date(2026, 12, 29, 15, 4, 43, 0, time.UTC),
+	URL:       "https://github.com/pullcue/outage-test/actions/runs/52548059343",
+}
+
 // fixtureEvents is what each file in testdata/webhooks decodes to. Its name
 // begins with the event's name. Files marked unverified are built from
 // GitHub's documentation, not recorded.
@@ -75,7 +86,8 @@ var fixtureEvents = map[string]Event{
 		StartedAt: time.Date(2026, 12, 17, 1, 49, 4, 0, time.UTC),
 		URL:       "https://github.com/pullcue/sandbox/actions/runs/49953922134",
 	},
-	"installation.deleted.unverified.json": InstallationEvent{Action: "deleted", InstallationID: sandboxInstallation},
+	"workflow_run.completed.merge_commit.json": mergeCommitRun,
+	"installation.deleted.unverified.json":     InstallationEvent{Action: "deleted", InstallationID: sandboxInstallation},
 	"installation_repositories.removed.unverified.json": InstallationRepositoriesEvent{
 		Action: "removed", InstallationID: sandboxInstallation, RemovedRepositoryIDs: []int64{1499947447, 1499900725},
 	},

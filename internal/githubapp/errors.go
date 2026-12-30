@@ -62,6 +62,14 @@ func (e *Error) Is(target error) bool {
 // IsNotFound reports whether err is GitHub answering 404.
 func IsNotFound(err error) bool { return hasStatus(err, http.StatusNotFound) }
 
+// isNoPermission reports whether err is GitHub answering that the installation does
+// not have the permission that the call needs. Only the message tells it from any
+// other 403.
+func isNoPermission(err error) bool {
+	e, ok := errors.AsType[*Error](err)
+	return ok && e.Status == http.StatusForbidden && strings.Contains(e.Message, "not accessible by integration")
+}
+
 // IsUnauthorized reports whether err is GitHub answering 401, which it does
 // when it refuses the credentials a call was made with.
 func IsUnauthorized(err error) bool { return hasStatus(err, http.StatusUnauthorized) }

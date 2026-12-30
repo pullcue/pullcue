@@ -69,6 +69,43 @@ func (c *Client) Repositories(ctx context.Context) ([]Repository, error) {
 	return all, nil
 }
 
+// FinishedRuns lists the workflow runs on a commit that have finished, each as the
+// event that GitHub's webhook at its end decodes to. GitHub lists a run that was run
+// again once, with its last attempt, so it is left out while that is still going. If
+// there are more than 1,000 runs, GitHub gives the 1,000 that were created last.
+//
+// ok is false if the installation can see no runs there: the repository does not
+// exist, or the installation does not have the permission to read Actions. GitHub
+// sends no webhook about a run without that permission either.
+func (c *Client) FinishedRuns(ctx context.Context, owner, name, sha string) (runs []WorkflowRunEvent, ok bool, err error) {
+	path := repoPath(owner, name) + "/actions/runs?head_sha=" + url.QueryEscape(sha) + "&per_page=" + strconv.Itoa(perPage)
+	for path != "" {
+		var page struct {
+			WorkflowRuns []struct {
+				wireWorkflowRun
+				Status     string   `json:"status"`
+				Repository wireRepo `json:"repository"`
+			} `json:"workflow_runs"`
+		}
+		h, err := c.call(ctx, "list_workflow_runs", http.MethodGet, path, nil, &page)
+		if IsNotFound(err) || isNoPermission(err) {
+			return nil, false, nil
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		for _, r := range page.WorkflowRuns {
+			if r.Status == "completed" {
+				runs = append(runs, r.event("completed", c.installation, r.Repository))
+			}
+		}
+		if path, err = c.app.nextPage(h); err != nil {
+			return nil, false, err
+		}
+	}
+	return runs, true, nil
+}
+
 // Team reads a team by its organisation and slug. ok is false if there is
 // no such team.
 func (c *Client) Team(ctx context.Context, org, slug string) (team Team, ok bool, err error) {
