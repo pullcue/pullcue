@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -261,7 +262,7 @@ func testRoundTakingOver(f roundsFixture) {
 	second := f.claim("b", at(23), true)
 	want.BeganAt, want.Holder, want.ClaimedAt = at(23), "b", at(23)
 	f.is(want)
-	first.NoteFailures([]PRRef{f.pr(100, 5)}, gone)
+	first.NoteFailure(f.pr(100, 5), "acme/api")
 	f.refused(first)
 	f.is(want)
 
@@ -311,10 +312,6 @@ func (f roundsFixture) pr(repo RepositoryID, number int) PRRef {
 	return PRRef{Installation: 7, Repository: repo, Number: number}
 }
 
-// gone and stay are what NoteFailures is told of every pull request that did not fail.
-func gone(PRRef) bool { return false }
-func stay(PRRef) bool { return true }
-
 func testRoundFailures(f roundsFixture) {
 	f.add(7, at(0))
 	bad, other := f.pr(100, 5), f.pr(100, 6)
@@ -324,93 +321,79 @@ func testRoundFailures(f roundsFixture) {
 			f.Errorf("failing %+v, want %+v", got, want)
 		}
 	}
-
-	// 100/5 fails at each round, and 100/6 at each but the third.
-	for i := 1; i <= 7; i++ {
-		r := f.claim("a", at(5*i), true)
-		if got := r.HoldsUp(bad); got != (i <= 5) {
-			f.Errorf("before round %d is noted, 100/5 holds it up: %v", i, got)
+	note := func(r *Rounds, ref PRRef, name string, want int) {
+		f.Helper()
+		if got := r.NoteFailure(ref, name); got != want {
+			f.Errorf("NoteFailure of %v = %d, want %d", ref, got, want)
 		}
-		failed, fifth := []PRRef{bad, other}, []PRRef(nil)
-		if i == 3 {
-			failed = failed[:1]
-		}
-		if i == 5 {
-			fifth = []PRRef{bad}
-		}
-		if got := r.NoteFailures(failed, gone); !slices.Equal(got, fifth) {
-			f.Errorf("at round %d, %v failed for the fifth time, want %v", i, got, fifth)
-		}
-		if got := r.HoldsUp(bad); got != (i < 5) {
-			f.Errorf("100/5 holds up round %d: %v", i, got)
-		}
-		if !r.HoldsUp(other) || !r.HoldsUp(f.pr(200, 5)) {
-			f.Errorf("at round %d another pull request does not hold it up", i)
-		}
-		// The failures are written whether or not the round finishes.
-		f.end(r, i >= 5, at(5*i+1))
 	}
-	failing(FailingPR{100, 5, 7}, FailingPR{100, 6, 4})
 
-	// A count stays as it is where the round says so, and another copy goes on from it.
-	r := f.claim("b", at(40), true)
-	if fifth := r.NoteFailures([]PRRef{f.pr(200, 5)}, stay); len(fifth) != 0 {
-		f.Errorf("%v failed for the fifth time, want none", fifth)
+	// The failures are written whether or not the round finishes, and another copy goes
+	// on from them. One that a round notes nothing of keeps its count.
+	r := f.claim("a", at(5), true)
+	note(&r, bad, "acme/api", 1)
+	note(&r, other, "acme/api", 1)
+	f.end(r, false, at(6))
+	r = f.claim("b", at(10), true)
+	note(&r, other, "acme/api", 2)
+	note(&r, f.pr(200, 5), "acme/web", 1)
+	f.end(r, true, at(11))
+	failing(FailingPR{100, "acme/api", 5, 1}, FailingPR{100, "acme/api", 6, 2}, FailingPR{200, "acme/web", 5, 1})
+
+	// The repository was renamed. A success is noted of one that failed, and of one that
+	// did not.
+	r = f.claim("a", at(15), true)
+	r.NoteSuccess(other)
+	r.NoteSuccess(f.pr(200, 6))
+	note(&r, bad, "acme/api-2", 2)
+	f.end(r, false, at(16))
+	failing(FailingPR{100, "acme/api-2", 5, 2}, FailingPR{200, "acme/web", 5, 1})
+
+	// After a success the count starts again, and so it does after the last failure.
+	r = f.claim("a", at(20), true)
+	r.NoteSuccess(bad)
+	r.NoteSuccess(f.pr(200, 5))
+	for i := 1; i <= FailsToForget; i++ {
+		note(&r, bad, "acme/api", i)
+		if i == FailsToForget-1 && !slices.Equal(r.Failing, []FailingPR{{100, "acme/api", 5, i}}) {
+			f.Errorf("before the last failure %+v", r.Failing)
+		}
 	}
-	f.end(r, false, at(41))
-	failing(FailingPR{100, 5, 7}, FailingPR{100, 6, 4}, FailingPR{200, 5, 1})
-
-	// One that is forgotten starts again.
-	r = f.claim("a", at(45), true)
-	r.NoteFailures(nil, func(ref PRRef) bool { return ref != bad })
-	f.end(r, true, at(46))
-	failing(FailingPR{100, 6, 4}, FailingPR{200, 5, 1})
-	r = f.claim("a", at(50), true)
-	r.NoteFailures([]PRRef{bad}, gone)
-	if !r.HoldsUp(bad) {
-		f.Error("100/5 does not hold up the round at its first failure after a success")
-	}
-	f.end(r, false, at(51))
-	failing(FailingPR{100, 5, 1})
-
-	r = f.claim("a", at(55), true)
-	r.NoteFailures(nil, gone)
-	f.end(r, true, at(56))
+	f.end(r, true, at(21))
 	failing()
+	note(&r, bad, "acme/api", 1)
 }
 
 // A record with as many failing pull requests as it can have is stored, and stays
 // under the limit of a Firestore document.
 func testRoundsFull(f roundsFixture) {
 	f.add(7, at(0))
+	// GitHub allows an owner 39 characters and a repository 100.
+	name := strings.Repeat("o", 39) + "/" + strings.Repeat("r", 100)
 	const big = 1 << 62
-	var failed []PRRef
-	for i := range maxFailing {
-		failed = append(failed, f.pr(big, big+i))
-	}
 	r := f.claim("a", at(5), true)
-	r.NoteFailures(failed, gone)
-	// Another has no room, holds the round up, and does not push one out.
-	more := f.pr(100, 5)
-	for range 5 {
-		r.NoteFailures(append([]PRRef{more}, failed...), gone)
+	for i := range maxFailing {
+		r.NoteFailure(f.pr(big, big+i), name)
+		r.Failing[i].Fails = FailsToForget - 1
 	}
-	if len(r.Failing) != maxFailing || r.HoldsUp(failed[0]) || r.HoldsUp(failed[maxFailing-1]) || !r.HoldsUp(more) {
-		f.Errorf("%d are failing, want the first %d, and one more to hold the round up", len(r.Failing), maxFailing)
+	// Another has no room, and does not push one out.
+	more := f.pr(100, 5)
+	if got := r.NoteFailure(more, name); got != 0 || len(r.Failing) != maxFailing {
+		f.Errorf("NoteFailure of one more = %d, with %d failing; want 0 and %d", got, len(r.Failing), maxFailing)
 	}
 	f.end(r, false, at(6))
 	rec, err := f.s.Get(testCtx, "polls/7")
-	if err != nil || len(rec.Value) > 1000+100*maxFailing {
-		f.Errorf("the record has %d bytes, %v; want at most 100 for each pull request", len(rec.Value), err)
+	if err != nil || len(rec.Value) > 1000+300*maxFailing {
+		f.Errorf("the record has %d bytes, %v; want at most 300 for each pull request", len(rec.Value), err)
 	}
 	if got := f.listed(); !slices.Equal(got.Failing, r.Failing) {
 		f.Error("the failing pull requests were not read as they were written")
 	}
 
-	// One that goes makes room at the same round.
-	r.NoteFailures(append([]PRRef{more}, failed[1:]...), gone)
-	if len(r.Failing) != maxFailing || r.Failing[maxFailing-1] != (FailingPR{100, 5, 1}) {
-		f.Error("one more was not counted after another had gone")
+	// One that goes makes room.
+	r.NoteSuccess(f.pr(big, big))
+	if got := r.NoteFailure(more, name); got != 1 || len(r.Failing) != maxFailing {
+		f.Errorf("NoteFailure after another had gone = %d, with %d failing; want 1 and %d", got, len(r.Failing), maxFailing)
 	}
 }
 
@@ -553,14 +536,15 @@ func TestRoundsStored(t *testing.T) {
 		`"finished_at":"2026-12-17T10:00:00Z","began_at":"2026-12-17T10:00:00Z"}`)
 
 	r := f.claim("a", at(5), true)
-	r.NoteFailures([]PRRef{f.pr(100, 5), f.pr(100, 6)}, gone)
-	r.NoteFailures([]PRRef{f.pr(100, 5)}, stay)
+	for _, number := range []int{5, 6, 5} {
+		r.NoteFailure(f.pr(100, number), "acme/api")
+	}
 	r.ComparedAt = at(5)
 	f.end(r, true, at(6))
 	f.claim("b", at(10), true)
 	is(`{"installation_id":7,"app_id":1,"first_seen":"2026-12-17T10:00:00Z","finished_start":"2026-12-17T10:05:00Z",` +
 		`"finished_at":"2026-12-17T10:06:00Z","began_at":"2026-12-17T10:10:00Z","holder":"b","claimed_at":"2026-12-17T10:10:00Z",` +
-		`"failing":[{"repository_id":100,"number":5,"fails":2},{"repository_id":100,"number":6,"fails":1}],"compared_at":"2026-12-17T10:05:00Z"}`)
+		`"failing":[{"repository_id":100,"repository":"acme/api","number":5,"fails":2},{"repository_id":100,"repository":"acme/api","number":6,"fails":1}],"compared_at":"2026-12-17T10:05:00Z"}`)
 }
 
 func TestRoundsRefusals(t *testing.T) {

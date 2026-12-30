@@ -13,6 +13,13 @@ import (
 )
 
 const (
+	// FailsToLetPass is at how many rounds the work of a pull request has failed when it
+	// no longer holds a round up.
+	FailsToLetPass = 5
+	// FailsToForget is at how many rounds it has failed when it is no longer tried. At
+	// one round every 5 minutes that takes a day.
+	FailsToForget = 288
+
 	// roundGap is how long after a round of an installation began the next one can
 	// begin. It is less than the 5 minutes between two rounds of one copy, so that a
 	// copy does not leave out its own next round.
@@ -20,11 +27,8 @@ const (
 	// roundClaimLife is how long after a copy last claimed or renewed a round another
 	// may take it over.
 	roundClaimLife = 3 * time.Minute
-	// enoughFails is at how many rounds the work of a pull request fails before it no
-	// longer holds a round up.
-	enoughFails = 5
 	// maxFailing is how many pull requests that fail a record has at most. They are
-	// less than 100 bytes each, and a Firestore document can have 1 MiB.
+	// less than 300 bytes each, and a Firestore document can have 1 MiB.
 	maxFailing = 1000
 )
 
@@ -71,57 +75,53 @@ type Rounds struct {
 	version store.Version
 }
 
-// FailingPR is a pull request whose work failed when a round last did it.
+// FailingPR is a pull request whose work failed when a round last did it. Each round
+// tries it again, whether or not GitHub says that it was updated.
 type FailingPR struct {
 	Repository RepositoryID `json:"repository_id"`
-	Number     int          `json:"number"`
-	// Fails counts the rounds at which it failed since its work last succeeded.
+	// Name is the repository's name as owner/name, as it was at the last failure.
+	Name   string `json:"repository"`
+	Number int    `json:"number"`
+	// Fails counts the rounds at which it failed.
 	Fails int `json:"fails"`
 }
 
-// NoteFailures brings Failing up to date at the end of a round. failed are the pull
-// requests whose work failed at the round, but for failures that do not count, and each
-// has its count raised by one. Of the others, those for which stays is true keep the
-// count that they have, and the rest are forgotten. A count stays if the failure does
-// not count, if the round did not get to the pull request, or if GitHub's answer lacks
-// it and is not whole.
-//
-// fifth are those that failed for the fifth time, which is when the log is to name them.
-//
-// If the record has as many failing pull requests as it can have, no other is added.
-// With so many the cause is not in the pull requests.
-func (r *Rounds) NoteFailures(failed []PRRef, stays func(PRRef) bool) (fifth []PRRef) {
-	var failing []FailingPR
-	known := map[PRRef]bool{}
-	for _, f := range r.Failing {
-		ref := PRRef{Installation: r.Installation, Repository: f.Repository, Number: f.Number}
-		known[ref] = true
-		if slices.Contains(failed, ref) {
-			if f.Fails++; f.Fails == enoughFails {
-				fifth = append(fifth, ref)
-			}
-		} else if !stays(ref) {
-			continue
-		}
-		failing = append(failing, f)
-	}
-	for _, ref := range failed {
-		if !known[ref] && len(failing) < maxFailing {
-			known[ref] = true
-			failing = append(failing, FailingPR{Repository: ref.Repository, Number: ref.Number, Fails: 1})
-		}
-	}
-	r.Failing = failing
-	return fifth
+// failing gives the place of a pull request in Failing, or -1 if it is not there.
+func (r Rounds) failing(ref PRRef) int {
+	return slices.IndexFunc(r.Failing, func(f FailingPR) bool { return f.Repository == ref.Repository && f.Number == ref.Number })
 }
 
-// HoldsUp reports whether a round at which the work of a pull request failed ends
-// unfinished for it. It does until the pull request has failed at five rounds, the
-// present one included once NoteFailures has it. Later rounds still do its work.
-func (r Rounds) HoldsUp(ref PRRef) bool {
-	return !slices.ContainsFunc(r.Failing, func(f FailingPR) bool {
-		return f.Repository == ref.Repository && f.Number == ref.Number && f.Fails >= enoughFails
-	})
+// NoteSuccess forgets the failures of a pull request whose work succeeded, or that is
+// gone from GitHub. A round notes these before its failures, to make room for them.
+func (r *Rounds) NoteSuccess(ref PRRef) {
+	if i := r.failing(ref); i >= 0 {
+		r.Failing = slices.Delete(r.Failing, i, i+1)
+	}
+}
+
+// NoteFailure counts a round at which the work of a pull request failed, and returns at
+// how many it has. name is the repository's name as owner/name. The round ends
+// unfinished if that is less than FailsToLetPass. At FailsToForget the pull request is
+// forgotten.
+//
+// If the record has as many failing pull requests as it can have, another is not added,
+// and NoteFailure returns 0.
+func (r *Rounds) NoteFailure(ref PRRef, name string) (fails int) {
+	i := r.failing(ref)
+	if i < 0 {
+		if len(r.Failing) >= maxFailing {
+			return 0
+		}
+		i = len(r.Failing)
+		r.Failing = append(r.Failing, FailingPR{Repository: ref.Repository, Number: ref.Number})
+	}
+	f := &r.Failing[i]
+	f.Name = name
+	f.Fails++
+	if fails = f.Fails; fails >= FailsToForget {
+		r.Failing = slices.Delete(r.Failing, i, i+1)
+	}
+	return fails
 }
 
 // within reports whether less than d lies between two times, whichever is the earlier.
