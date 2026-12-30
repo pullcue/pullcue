@@ -56,6 +56,10 @@ var ErrInstallationSuspended = errors.New("the installation is suspended")
 // have the permission that it needs. The error that matches it is an *Error.
 var ErrNoPermission = errors.New("the installation does not have the permission")
 
+// ErrChecksUnknown means that GitHub gave a pull request without its checks, so that
+// what was to be done about them could not be. PullRequest.ChecksErr says why.
+var ErrChecksUnknown = errors.New("GitHub did not give the checks")
+
 // Is makes GitHub's answers about a suspended installation and about a permission
 // match ErrInstallationSuspended and ErrNoPermission. Only the message tells them from
 // any other 403.

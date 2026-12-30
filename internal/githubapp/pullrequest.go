@@ -355,10 +355,15 @@ func (c *Client) moreChecks(ctx context.Context, owner, name string, number int,
 	if err != nil {
 		return gqlChecks{}, err
 	}
-	if data.Repository == nil || data.Repository.PullRequest == nil || data.Repository.PullRequest.HeadRefOid != sha {
+	checksErr := headChecksErr(errs)
+	missing := data.Repository == nil || data.Repository.PullRequest == nil
+	if missing && checksErr != nil {
+		return gqlChecks{}, checksErr
+	}
+	if missing || data.Repository.PullRequest.HeadRefOid != sha {
 		return gqlChecks{}, fmt.Errorf("pull request %s/%s#%d at %s: %w", owner, name, number, sha, errHeadMoved)
 	}
-	return data.Repository.PullRequest.StatusCheckRollup.contexts(), headChecksErr(errs)
+	return data.Repository.PullRequest.StatusCheckRollup.contexts(), checksErr
 }
 
 // UpdatedPullRequests is a repository's pull requests in the order of their last

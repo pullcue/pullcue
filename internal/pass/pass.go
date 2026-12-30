@@ -210,7 +210,7 @@ func (r *Runner) try(ctx context.Context, s subject, wait bool) error {
 			return r.finish(ctx, record)
 		}
 		if s.check != nil && current.ChecksErr != nil {
-			return fmt.Errorf("reading the checks of pull request %s #%d: %w", s.repository(), s.ref.Number, current.ChecksErr)
+			return fmt.Errorf("pull request %s #%d: %w: %w", s.repository(), s.ref.Number, githubapp.ErrChecksUnknown, current.ChecksErr)
 		}
 		in.GitHub = &current
 	}

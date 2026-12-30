@@ -56,7 +56,8 @@ type Passes interface {
 	LookAt(ctx context.Context, ref records.PRRef, owner, name string, happened time.Time) (mergeSHA string, err error)
 	// LookAtChecks makes a pass because another number of checks has failed on head than
 	// the record says. asked is false if it ended without asking GitHub, because the
-	// author is not told of failed checks.
+	// author is not told of failed checks. The error is githubapp.ErrChecksUnknown if
+	// GitHub did not give the checks.
 	LookAtChecks(ctx context.Context, ref records.PRRef, owner, name, head string, happened time.Time) (asked bool, err error)
 }
 

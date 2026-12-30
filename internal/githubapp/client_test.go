@@ -376,6 +376,8 @@ func TestPullRequestWhoseChecksCannotBeRead(t *testing.T) {
 		{name: "part of the first page", page1: with(page1, strings.Replace(refused, `Rollup"`, `Rollup","contexts","nodes",0,"isRequired"`, 1)), unknown: "GitHub GraphQL: no checks"},
 		{name: "a further page", page1: page1, page2: with(page2, refused), unknown: "GitHub GraphQL: no checks"},
 		{name: "the call for a further page", page1: page1, page2: `{}`, status: http.StatusBadGateway, unknown: "GitHub POST /graphql: 502 Bad Gateway"},
+		{name: "a further page with no data", page1: page1, page2: `{"data":null,` + refused + `}`, unknown: "GitHub GraphQL: no checks"},
+		{name: "a further page with no pull request", page1: page1, page2: `{"data":{"repository":{"pullRequest":null}},` + refused + `}`, unknown: "GitHub GraphQL: no checks"},
 		{name: "another field too", page1: with(page1, strings.Replace(refused, "[{", `[{"path":["repository","pullRequest","author"],"message":"no author"},{`, 1)), fails: "GitHub GraphQL: no author; no checks"},
 		{name: "no pull request", page1: `{"data":{"repository":{"pullRequest":null}},` + refused + `}`, fails: "GitHub GraphQL: no checks"},
 		{name: "a rate limit on the first page", page1: with(page1, limit), fails: "GitHub GraphQL: API rate limit exceeded"},
@@ -416,6 +418,19 @@ func TestPullRequestWhoseChecksCannotBeRead(t *testing.T) {
 			}
 		})
 	}
+
+	// The token has to be renewed for the further page, and GitHub gives no other.
+	t.Run("uninstalled before a further page", func(t *testing.T) {
+		f := newFake(t)
+		f.handleGraphQL(func(gqlRequest) string {
+			f.clock.advance(2 * time.Hour)
+			f.handle("POST /app/installations/{id}/access_tokens", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) })
+			return page1
+		})
+		if _, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 10); ok || !errors.Is(err, ErrInstallationGone) {
+			t.Errorf("ok %v, err %v; want %v", ok, err, ErrInstallationGone)
+		}
+	})
 
 	t.Run("ctx is done during a further page", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())

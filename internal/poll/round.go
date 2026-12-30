@@ -231,6 +231,14 @@ func (r *round) bring(ctx context.Context, s *subject) error {
 				return err
 			})
 		}
+		if checksOnly && errors.Is(err, githubapp.ErrChecksUnknown) {
+			// Nothing else has changed, and the next round finds the same difference. As a
+			// failure it would keep the round from finishing, for as long as GitHub counts
+			// checks that it does not give.
+			r.log.Warn("GitHub counts another number of failed checks on a pull request than PullCue knows of, and did not give them; the next round asks again",
+				append(slices.Clip(attrs), "err", err)...)
+			return nil
+		}
 		if err != nil {
 			r.log.Debug("could not bring a pull request up to date", append(slices.Clip(attrs), "err", err)...)
 			return err

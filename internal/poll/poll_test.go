@@ -259,20 +259,21 @@ func (f *fixture) entries() []string {
 }
 
 const (
-	beginsLine   = `"PullCue begins to ask GitHub which pull requests of an account changed" installation=`
-	doneLine     = `"asked GitHub what changed in an account, and brought PullCue up to date" installation=`
-	unfinished   = `"a round of an account did not finish; the next one asks for the same again" installation=7 account=acme `
-	fifthLine    = `"PullCue could not bring a pull request up to date in 5 rounds`
-	givenUpLine  = `"PullCue could not bring a pull request up to date in 300 rounds and gives it up`
-	endedLine    = `"a round of an account ended, because its record was removed or another copy of PullCue has taken the round over" installation=7`
-	cutLine      = `"a round of an account was cut short, because PullCue is shutting down`
-	reserveLine  = `"the rounds of an account wait, because less than a fifth of its hourly calls to GitHub is left, which is kept for webhooks" installation=7 account=acme until=`
-	limitLine    = `"the rounds of an account wait, because GitHub's rate limit is reached" installation=7 account=acme until=`
-	suspendLine  = `"the rounds of an account wait, because the GitHub App is suspended there" installation=7 account=acme`
-	leftOutLine  = `"GitHub's search may not have given every pull request that changed in an account; the next round asks again" installation=7 account=acme `
-	damagedLine  = `"the record of the rounds of an account was damaged and has been written over`
-	uninstalled  = `"a round of an account ended, because the GitHub App is not installed there any more" installation=7`
-	panickedLine = `"the pass over a pull request panicked" installation=7 account=acme repository=acme/r100 repository_id=100 pr=1`
+	beginsLine    = `"PullCue begins to ask GitHub which pull requests of an account changed" installation=`
+	doneLine      = `"asked GitHub what changed in an account, and brought PullCue up to date" installation=`
+	unfinished    = `"a round of an account did not finish; the next one asks for the same again" installation=7 account=acme `
+	fifthLine     = `"PullCue could not bring a pull request up to date in 5 rounds`
+	givenUpLine   = `"PullCue could not bring a pull request up to date in 300 rounds and gives it up`
+	endedLine     = `"a round of an account ended, because its record was removed or another copy of PullCue has taken the round over" installation=7`
+	cutLine       = `"a round of an account was cut short, because PullCue is shutting down`
+	reserveLine   = `"the rounds of an account wait, because less than a fifth of its hourly calls to GitHub is left, which is kept for webhooks" installation=7 account=acme until=`
+	limitLine     = `"the rounds of an account wait, because GitHub's rate limit is reached" installation=7 account=acme until=`
+	suspendLine   = `"the rounds of an account wait, because the GitHub App is suspended there" installation=7 account=acme`
+	leftOutLine   = `"GitHub's search may not have given every pull request that changed in an account; the next round asks again" installation=7 account=acme `
+	damagedLine   = `"the record of the rounds of an account was damaged and has been written over`
+	uncountedLine = `"GitHub counts another number of failed checks on a pull request than PullCue knows of, and did not give them; the next round asks again" installation=7 account=acme repository=acme/r100 repository_id=100 pr=`
+	uninstalled   = `"a round of an account ended, because the GitHub App is not installed there any more" installation=7`
+	panickedLine  = `"the pass over a pull request panicked" installation=7 account=acme repository=acme/r100 repository_id=100 pr=1`
 )
 
 // The first run of a new store only makes the record. The rounds after it make one pass
@@ -656,14 +657,9 @@ func TestAPushWhoseChecksCannotBeRead(t *testing.T) {
 				f.run(p)
 				f.wantPasses("once it is open", "r100#1 17 10:00")
 
-				pushed := open(1)
-				pushed.HeadSHA, pushed.ChecksErr = "bbb", githubtest.ErrBad
-				r.Put(at(6), pushed)
+				r.Put(at(6), unreadAt("bbb"))
 				if counted {
-					f.gh.Found = func(_ string, s *githubapp.PullRequestSearch) error {
-						s.PullRequests[0].FailedChecks, s.PullRequests[0].ChecksErr = 1, nil
-						return nil
-					}
+					f.countUnread()
 				}
 				f.until(at(10))
 				f.run(p)
@@ -672,28 +668,81 @@ func TestAPushWhoseChecksCannotBeRead(t *testing.T) {
 				f.run(p)
 				if counted {
 					f.wantPasses("while the checks cannot be read", "r100#1 17 10:10 checks, asked true")
-					f.wantFailing("while the checks cannot be read", "#1 1")
 				} else {
 					f.wantPasses("while the checks cannot be read")
 				}
+				f.wantFailing("while the checks cannot be read")
 
-				pushed.ChecksErr = nil
-				r.Put(at(6), failing(pushed))
+				given := failing(open(1))
+				given.HeadSHA = "bbb"
+				r.Put(at(6), given)
 				f.until(at(20))
 				f.run(p)
-				if counted {
-					f.wantPasses("once they can", "r100#1 17 10:10")
-				} else {
-					f.wantPasses("once they can", "r100#1 17 10:15 checks, asked true")
-				}
-				f.wantFailing("once they can")
-				want := map[bool]string{false: "U42 checks_failed #1 17 10:15", true: "U42 checks_failed #1 17 10:10"}[counted]
-				if got := f.entries(); !slices.Equal(got, []string{"C1 needs_review #1 17 10:00", want}) {
-					t.Errorf("queued %q, want one entry about the check, %q", got, want)
+				f.wantPasses("once they can", "r100#1 17 10:15 checks, asked true")
+				if got, want := f.entries(), []string{"C1 needs_review #1 17 10:00", "U42 checks_failed #1 17 10:15"}; !slices.Equal(got, want) {
+					t.Errorf("queued %q, want %q", got, want)
 				}
 			})
 		})
 	}
+}
+
+// unreadAt is pull request 1 at a head commit of which GitHub does not give the checks.
+func unreadAt(head string) githubapp.PullRequest {
+	pr := open(1)
+	pr.HeadSHA, pr.ChecksErr = head, githubtest.ErrBad
+	return pr
+}
+
+// countUnread has the search count one failed check on each pull request whose checks
+// GitHub does not give.
+func (f *fixture) countUnread() {
+	f.gh.Found = func(_ string, s *githubapp.PullRequestSearch) error {
+		for i := range s.PullRequests {
+			if p := &s.PullRequests[i]; p.ChecksErr != nil {
+				p.FailedChecks, p.ChecksErr = 1, nil
+			}
+		}
+		return nil
+	}
+}
+
+// GitHub counts the failed checks of two pull requests, pushed to one round apart, and
+// does not give them. Every round asks again, says so once for each, and finishes.
+func TestChecksThatAreCountedAndNotGiven(t *testing.T) {
+	inBubble(t, func(f *fixture) {
+		r := f.repo(100)
+		f.countUnread()
+		p := f.begin()
+		second := unreadAt("ccc")
+		second.Number = 2
+		r.Put(at(4), unreadAt("bbb"))
+		f.run(p)
+		r.Put(at(6), second)
+		f.until(at(10))
+		f.run(p)
+		f.wantPasses("the two pushes", "r100#1 17 10:00", "r100#1 17 10:05 checks, asked true", "r100#2 17 10:05")
+		f.wantLines("the two pushes", beginsLine, doneLine, doneLine, uncountedLine+"1 ")
+
+		for n := 15; n <= 180; n += 5 {
+			f.until(at(n))
+			f.run(p)
+			when, last := fmt.Sprintf("minute %d", n), at(n-5).Format("02 15:04")
+			f.wantPasses(when, "r100#1 "+last+" checks, asked true", "r100#2 "+last+" checks, asked true")
+			f.wantFinished(when, at(n))
+			f.wantFailing(when)
+			// The two are worked on at once, so their lines come in any order.
+			for _, pr := range []string{"1 ", "2 "} {
+				if got := strings.Count(f.logged.String(), "level=WARN msg="+uncountedLine+pr); got != 1 {
+					t.Errorf("%s: %d warnings about pull request %s, want one", when, got, pr)
+				}
+			}
+			if strings.Contains(f.logged.String(), "could not bring") {
+				t.Errorf("%s: logged as a failure:\n%s", when, f.logged.String())
+			}
+			f.logged.Reset()
+		}
+	})
 }
 
 func TestSince(t *testing.T) {

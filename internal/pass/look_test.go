@@ -563,10 +563,10 @@ func TestAPassAboutChecksThatCannotBeRead(t *testing.T) {
 	e.deliver(t, open())
 	before, _ := e.record(t)
 	e.gh.set(unread(approvedPR()))
-	if err := e.handle(failedOn("aaa")); !errors.Is(err, errNoChecks) {
+	if err := e.handle(failedOn("aaa")); !errors.Is(err, errNoChecks) || !errors.Is(err, githubapp.ErrChecksUnknown) {
 		t.Errorf("a check's webhook: %v, want %v", err, errNoChecks)
 	}
-	if asked, err := e.r.LookAtChecks(ctx, ref, "acme", "api", "aaa", e.now); !asked || !errors.Is(err, errNoChecks) {
+	if asked, err := e.r.LookAtChecks(ctx, ref, "acme", "api", "aaa", e.now); !asked || !errors.Is(err, errNoChecks) || !errors.Is(err, githubapp.ErrChecksUnknown) {
 		t.Errorf("LookAtChecks: asked %v, %v, want %v", asked, err, errNoChecks)
 	}
 	if pr, _ := e.record(t); !reflect.DeepEqual(pr, before) || len(e.queued()) != 0 {

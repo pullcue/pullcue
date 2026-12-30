@@ -35,7 +35,8 @@ func (r *Runner) LookAt(ctx context.Context, ref records.PRRef, owner, name stri
 // LookAtChecks makes the pass that a round makes for a pull request of whose head commit
 // GitHub gives another number of failed checks than the record has. It is LookAt's, but
 // ends before it asks GitHub anything if the author is not told of failed checks there,
-// or if the record has another head by then. asked says whether GitHub was asked.
+// or if the record has another head by then. asked says whether GitHub was asked. The
+// error is githubapp.ErrChecksUnknown if GitHub gave the pull request without its checks.
 func (r *Runner) LookAtChecks(ctx context.Context, ref records.PRRef, owner, name, head string, happened time.Time) (asked bool, err error) {
 	failed := router.FinishedCheck{SHA: head, Finished: true, Failed: true}
 	err = r.changed(ctx, subject{ref: ref, owner: owner, name: name, happened: happened, fromLook: true, check: &failed, asked: &asked})
