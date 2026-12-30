@@ -287,7 +287,7 @@ const looking = "looking at the repositories that missed webhooks"
 func TestALongLookBesideTheListing(t *testing.T) {
 	asked := make(chan struct{})
 	a := testAppOn(t, ownedAppOn(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/repositories/1499947447/installation" {
+		if r.URL.Path == "/repositories/1499947447" {
 			close(asked)
 			<-r.Context().Done()
 			return

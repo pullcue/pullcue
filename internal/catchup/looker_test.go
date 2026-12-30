@@ -1075,7 +1075,9 @@ func TestWhatEndsALook(t *testing.T) {
 	const (
 		attrs   = " installation=7 repository_id=100"
 		notSeen = `msg="a repository that missed webhooks is not looked at" installation=7 `
-		gone    = notSeen + `repository_id=100 reason="it has been deleted, or the GitHub App does not cover it any more, or PullCue does not serve the account that owns it"`
+		reason  = `repository_id=100 reason="it has been deleted, or the GitHub App does not cover it any more, or PullCue does not serve the account that owns it"`
+		gone    = notSeen + reason
+		taken   = notSeen + `repository=acme/r100 ` + reason
 	)
 	for _, tt := range []struct {
 		name  string
@@ -1092,25 +1094,26 @@ func TestWhatEndsALook(t *testing.T) {
 	}{
 		{name: "the repository is gone", setup: func(o *outage, _ *fakeRepo) { delete(o.gh.repos, 100) }, looked: true,
 			line: gone},
-		{name: "the repository goes after GitHub has said who covers it", setup: func(o *outage, _ *fakeRepo) {
+		{name: "the repository goes after the installation has read it", setup: func(o *outage, _ *fakeRepo) {
 			o.gh.before = func(op string, _ int64, _ int) error {
-				if op == "repository" {
+				if op == "installation" {
 					delete(o.gh.repos, 100)
 				}
 				return nil
 			}
-		}, looked: true, line: gone},
+		}, looked: true, line: taken},
 		// The installation can still read it, if it is public.
-		{name: "taken out of the installation", setup: func(o *outage, _ *fakeRepo) { o.gh.covers[100] = 0 }, looked: true, line: gone},
-		{name: "in another installation", setup: func(o *outage, _ *fakeRepo) { o.gh.covers[100] = 8 }, looked: true, line: gone},
+		{name: "taken out of the installation", setup: func(o *outage, _ *fakeRepo) { o.gh.covers[100] = 0 }, looked: true, line: taken},
+		{name: "in another installation", setup: func(o *outage, _ *fakeRepo) { o.gh.covers[100] = 8 }, looked: true, line: taken},
 		{name: "uninstalled", op: "repository", err: uninstalled, looked: true,
 			line: notSeen + `repository_id=100 reason="the GitHub App is not installed there any more"`},
 		{name: "uninstalled during the look", op: "read", err: uninstalled, looked: true,
 			line: notSeen + `repository=acme/r100 repository_id=100 reason="the GitHub App is not installed there any more"`},
 
-		{name: "suspended", op: "repository", err: frozen, retry: at(45), line: "because the GitHub App is suspended there"},
+		// The app may be told that there is no installation.
+		{name: "suspended", setup: func(o *outage, _ *fakeRepo) { o.gh.covers[100] = 0 }, op: "repository", err: frozen, retry: at(45), line: "because the GitHub App is suspended there"},
 		{name: "suspended during the look", op: "read", err: frozen, retry: at(45), line: "because the GitHub App is suspended there"},
-		{name: "a rate limit on the installation of the repository", op: "installation", err: refusedLimit(at(50)), line: "because GitHub's rate limit is reached\"" + attrs},
+		{name: "a rate limit on the installation of the repository", op: "installation", err: refusedLimit(at(50)), line: "because GitHub's rate limit is reached\" installation=7 repository=acme/r100 repository_id=100"},
 		{name: "a rate limit on the repository", op: "repository", err: refusedLimit(at(50)), line: "because GitHub's rate limit is reached\"" + attrs},
 		{name: "a rate limit on the list", op: "list", err: queried, line: "because GitHub's rate limit is reached"},
 		{name: "a rate limit on a pull request", op: "read", err: queried, line: "until=2026-12-17T10:50:00.000Z"},
@@ -1208,7 +1211,7 @@ func TestARateLimitStopsTheInstallation(t *testing.T) {
 		}
 		k := o.copyOf()
 		o.run(k)
-		if got, want := o.gh.made(), []string{"installation", "repository", "list", "installation", "repository", "list"}; !slices.Equal(got[:len(want)], want) || len(got) != len(want)+3 {
+		if got, want := o.gh.made(), []string{"repository", "installation", "list", "repository", "installation", "list"}; !slices.Equal(got[:len(want)], want) || len(got) != len(want)+3 {
 			t.Errorf("calls %q, want one look to meet the limit and the other installation's to be made", got)
 		}
 		o.wantLooked(102)

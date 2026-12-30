@@ -384,19 +384,23 @@ func (k *Looker) look(ctx context.Context, l records.Look) (records.Look, ending
 // repository finds the repository by its ID, which stays the same when it is renamed.
 // why says why there is nothing to look at, if there is not. That the installation can
 // read the repository does not mean that it covers it, because it can read every public
-// one, so that is asked first.
+// one, so the app is asked that too. The installation comes first, because GitHub refuses
+// it a token while it is suspended, and the look has to wait then. What GitHub answers the
+// app about a suspended installation is not known, and "none" would end the look for good.
 func (k *Looker) repository(ctx context.Context, t target) (repo githubapp.Repository, why string, err error) {
 	err = k.ask(t.installation, func() error {
 		const gone = "it has been deleted, or the GitHub App does not cover it any more, or PullCue does not serve the account that owns it"
-		inst, ok, err := k.github.RepositoryInstallationByID(ctx, int64(t.repository))
-		if err != nil {
+		var ok bool
+		var err error
+		if repo, ok, err = k.github.RepositoryByID(ctx, int64(t.installation), int64(t.repository)); err != nil {
 			return err
 		}
-		if !ok || inst.ID != int64(t.installation) {
+		if !ok {
 			why = gone
 			return nil
 		}
-		if repo, ok, err = k.github.RepositoryByID(ctx, int64(t.installation), int64(t.repository)); err == nil && !ok {
+		inst, ok, err := k.github.RepositoryInstallationByID(ctx, int64(t.repository))
+		if err == nil && (!ok || inst.ID != int64(t.installation)) {
 			why = gone
 		}
 		return err
