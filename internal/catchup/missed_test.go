@@ -157,6 +157,7 @@ func TestLooksAreRecordedFirst(t *testing.T) {
 // A look goes back to when GitHub first tried to deliver what was missed. What GitHub
 // sent again does not say when that was.
 func TestWhenAWebhookWasMissed(t *testing.T) {
+	const left = `level=DEBUG msg="a missed webhook leads to no look at its repository, because GitHub's log does not show when it was first sent" github_delivery=a event=pull_request action="" installation=7 repository_id=100`
 	at := func(minutes int) time.Time { return t0.Add(time.Duration(minutes) * time.Minute) }
 	// again is an attempt that GitHub made because it was asked, on a page that lacks
 	// the first one.
@@ -219,7 +220,13 @@ func TestWhenAWebhookWasMissed(t *testing.T) {
 				if f.woken != 0 {
 					t.Error("the looker was woken")
 				}
+				if !strings.Contains(f.logged.String(), left) {
+					t.Errorf("the log lacks %s:\n%s", left, f.logged)
+				}
 				return
+			}
+			if strings.Contains(f.logged.String(), left) {
+				t.Errorf("the log has %s", left)
 			}
 			f.wantLook(t, 7, 100, tt.want, tt.want)
 		})

@@ -469,18 +469,23 @@ func (r *Runner) date(ctx context.Context, missed []*group) error {
 }
 
 // lookAt records which repositories are to be looked at because of what was missed,
-// and since when, and wakes the looker if that adds anything. It returns to how many
-// repositories it does.
+// and since when. It returns how many repositories it added something to, and wakes the
+// looker if there are any.
 //
-// A webhook with no known time adds nothing, because AddMissed passes over it. Its first attempt was accepted, or is so
-// old that a look has covered it, and what failed since is an attempt that someone asked
-// for. With the time of that attempt, one that fails at every request would lead to a
-// look each time.
+// A webhook adds nothing if the time of its first attempt is not known. That attempt was
+// accepted, or is so old that a look has covered it, and what failed since is an attempt
+// that someone asked for. With the time of that one, a webhook that fails at every
+// request would lead to a look each time.
 func (r *Runner) lookAt(ctx context.Context, missed []*group) (added int, errs []error) {
 	var repos []repoKey
 	times := make(map[repoKey][]time.Time)
 	for _, g := range missed {
 		if todoFor(g.latest) != lookLater {
+			continue
+		}
+		if g.sent.IsZero() {
+			r.log.Debug("a missed webhook leads to no look at its repository, because GitHub's log does not show when it was first sent", "github_delivery", g.guid,
+				"event", g.latest.Event, "action", g.latest.Action, "installation", g.latest.InstallationID, "repository_id", g.latest.RepositoryID)
 			continue
 		}
 		key := repoKey{records.InstallationID(g.latest.InstallationID), records.RepositoryID(g.latest.RepositoryID)}
