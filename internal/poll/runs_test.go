@@ -108,7 +108,7 @@ func TestARunThatFailsAfterAMerge(t *testing.T) {
 		f.wantFinished("a quiet round", at(20))
 		f.wantLines("before the failure", beginsLine, doneLine, doneLine)
 
-		ends(r, "m1", 900, "failure", at(8))
+		ends(r, "m1", 900, "failure", at(21))
 		f.until(at(25))
 		f.run(p)
 		f.wantRuns("the failure", "#1 17 10:20")
@@ -216,8 +216,8 @@ func TestRunsThatCannotBeRead(t *testing.T) {
 		f.wantLines("before", beginsLine, doneLine, doneLine)
 
 		f.failOnRuns("m1", githubtest.ErrBad)
-		ends(r, "m1", 900, "failure", at(8))
-		ends(r, "m2", 901, "failure", at(8))
+		ends(r, "m1", 900, "failure", at(16))
+		ends(r, "m2", 901, "failure", at(16))
 		f.until(at(20))
 		f.run(p)
 		f.wantFailing("the first round", "#1 1")
@@ -290,7 +290,7 @@ func TestARunThatCannotBeHandled(t *testing.T) {
 				f.run(p)
 				f.until(at(15))
 				f.run(p)
-				ends(r, "m1", 901, "failure", at(8))
+				ends(r, "m1", 901, "failure", at(16))
 				sound := p.passes
 				broken.Passes = sound
 				p.passes = broken
@@ -445,7 +445,7 @@ func TestWithoutTheActionsPermission(t *testing.T) {
 		f.gh.Before = nil
 		f.until(at(25))
 		f.run(p)
-		f.wantRuns("once it is approved", "#9 17 10:20")
+		f.wantRuns("once it is approved", "#9 17 10:09")
 	})
 }
 
@@ -471,7 +471,7 @@ func TestRunsInSelectedRepositories(t *testing.T) {
 		f.wantCalls("a run that did not fail", "installations", "search", "runs m1")
 
 		f.gh.Covers[100] = 0
-		ends(r, "m1", 900, "failure", at(8))
+		ends(r, "m1", 900, "failure", at(26))
 		f.until(at(30))
 		f.run(p)
 		f.wantRuns("after it left")
@@ -479,7 +479,7 @@ func TestRunsInSelectedRepositories(t *testing.T) {
 		f.gh.Covers[100] = 7
 		f.until(at(35))
 		f.run(p)
-		f.wantRuns("after it came back", "#1 17 10:30")
+		f.wantRuns("after it came back", "#1 17 10:27")
 	})
 }
 
@@ -548,9 +548,8 @@ func TestARunThatWasTold(t *testing.T) {
 	})
 }
 
-// told empties the queue, and notes that the author was told of something about a pull
-// request.
-func (f *fixture) told(pr records.PRRef, key string) {
+// drop empties the queue, as if every message were refused.
+func (f *fixture) drop() {
 	f.Helper()
 	entries, _, err := f.db.Entries(ctx)
 	if err != nil {
@@ -561,6 +560,13 @@ func (f *fixture) told(pr records.PRRef, key string) {
 			f.Fatal(err)
 		}
 	}
+}
+
+// told empties the queue, and notes that the author was told of something about a pull
+// request.
+func (f *fixture) told(pr records.PRRef, key string) {
+	f.Helper()
+	f.drop()
 	record, _, err := f.db.PR(ctx, pr)
 	if err != nil {
 		f.Fatal(err)
@@ -680,6 +686,50 @@ func TestRunsDoNotHoldUpThePassesOfANewCopy(t *testing.T) {
 		f.made = nil
 		f.run(f.copyOf())
 		f.wantPasses("the round", "r100#99 17 10:10")
+	})
+}
+
+// A run that finished before the time that the round dates what it finds at is dated at
+// its end, and any other as all that the round finds.
+func TestWhenARunHappened(t *testing.T) {
+	inBubble(t, func(f *fixture) {
+		r := f.repo(100)
+		p := f.begin()
+		f.known(p, r, 1)
+		f.run(p)
+		f.until(at(15))
+		f.run(p)
+		ends(r, "m1", 900, "failure", at(16))
+		f.until(at(20))
+		f.run(p)
+		f.wantRuns("since the last finished round", "#1 17 10:15")
+		f.drop()
+
+		// Nobody was told of it, and 5 hours later every run is handed over again.
+		for m := 25; m < 320; m += 5 {
+			f.until(at(m))
+			f.run(p)
+		}
+		f.wantRuns("with the same token")
+		f.gh.Token++
+		f.until(at(320))
+		f.run(p)
+		f.wantRuns("5 hours after it finished", "#1 17 10:17")
+		f.drop()
+
+		// The pull request fails for some rounds, and both an older run and one from
+		// meanwhile are there once it does not.
+		f.gh.Token++
+		f.failOnRuns("m1", githubtest.ErrBad)
+		for _, m := range []int{325, 330} {
+			f.until(at(m))
+			f.run(p)
+		}
+		ends(r, "m1", 901, "failure", at(331))
+		f.gh.Before = nil
+		f.until(at(335))
+		f.run(p)
+		f.wantRuns("after failures", "#1 17 10:17", "#1 17 15:20")
 	})
 }
 

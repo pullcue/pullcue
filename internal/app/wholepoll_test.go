@@ -337,6 +337,41 @@ func TestWholeRunDuringAnOutage(t *testing.T) {
 	})
 }
 
+// A workflow run fails after a merge whose author has not linked. They link 5 hours later,
+// and are told of it once, as late.
+func TestWholeRunBeforeTheAuthorLinks(t *testing.T) {
+	onEachStore(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		link, _, err := s.db.Link(t.Context(), wholeAuthor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.db.DeleteLink(t.Context(), link.Chat, wholeAuthor); err != nil {
+			t.Fatal(err)
+		}
+		c := s.start("a", parts{})
+		defer c.stop()
+		s.hub.to = c.handler
+		time.Sleep(26 * time.Minute)
+		s.hub.change(wholeNumber, nil)
+		s.hub.send(opened)
+		time.Sleep(time.Minute)
+		s.hub.change(wholeNumber, mergeNow)
+		s.hub.send(merging)
+		s.hub.send(runFails)
+		time.Sleep(5 * time.Hour)
+		s.wantLines("before the link")
+		if _, _, err := s.db.PutLink(t.Context(), records.Link{GitHubUserID: wholeAuthor, GitHubLogin: link.GitHubLogin, Chat: link.Chat, Source: link.Source}); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(80 * time.Minute)
+		s.wantLines("after the link", workflowLine+" (late)")
+		time.Sleep(3 * time.Hour)
+		s.wantLines("afterwards")
+		s.wantDone()
+	})
+}
+
 // PullCue asks GitHub for the workflow runs on a commit with the ETag of its last answer,
 // so that GitHub does not count the request.
 func TestRunsAreAskedForWithTheETag(t *testing.T) {

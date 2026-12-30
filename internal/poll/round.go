@@ -342,6 +342,10 @@ func (r *round) compare(ctx context.Context, s *subject, attrs []any) error {
 // longer than the token that it came with, and in every round on a commit with more than
 // 100 runs, whose answer has no ETag.
 //
+// A run that finished before the time at which the round dates what it finds is dated at
+// its end. PullCue knew of it by then, or could have, and someone who was not told of it
+// is told late. They may have linked since, or Slack may have refused the message.
+//
 // Without the permission to read the runs the pull request is done all the same. GitHub
 // counts what it refuses, so the round then asks about no other, and the next round
 // finds out whether an owner has approved the permission.
@@ -386,7 +390,11 @@ func (r *round) runsAfterMerge(ctx context.Context, s *subject, attrs []any) err
 			return err
 		}
 		for _, run := range failed {
-			if err := r.passes.Handle(ctx, githubapp.Delivery{Event: run}, s.happened); err != nil {
+			happened := s.happened
+			if !run.UpdatedAt.IsZero() && run.UpdatedAt.Before(happened) {
+				happened = run.UpdatedAt
+			}
+			if err := r.passes.Handle(ctx, githubapp.Delivery{Event: run}, happened); err != nil {
 				return fmt.Errorf("handling the workflow run %d on the merge commit: %w", run.RunID, err)
 			}
 		}
