@@ -34,9 +34,9 @@ trap 'exit 2' HUP INT TERM
 status=0
 FIRESTORE_EMULATOR_HOST=127.0.0.1:8089 \
 	go test -race -count=1 -v ./internal/store/... ./cmd/... >"$out" 2>&1 || status=$?
-# Of the app's and the queue's tests, only these need the emulator.
+# Of the tests of these packages, only some need the emulator.
 FIRESTORE_EMULATOR_HOST=127.0.0.1:8089 \
-	go test -race -count=1 -v -run Firestore ./internal/app ./internal/queue >>"$out" 2>&1 || status=$?
+	go test -race -count=1 -v -run Firestore ./internal/app ./internal/queue ./internal/records >>"$out" 2>&1 || status=$?
 if [ "$status" -ne 0 ]; then
 	cat "$out"
 	echo "dev/firestore/test.sh: go test failed" >&2

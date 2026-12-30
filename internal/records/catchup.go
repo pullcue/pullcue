@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/pullcue/pullcue/internal/store"
@@ -114,8 +115,10 @@ func (db *DB) DeleteRetry(ctx context.Context, guid string) error {
 	return db.s.Delete(ctx, retryKey(guid))
 }
 
-// Retrying reports whether there is a delivery that PullCue first asked GitHub
-// for again after the time since. A damaged record says nothing of one.
+// Retrying reports whether catch-up has still to bring something that it found
+// missing after the time since: a delivery that PullCue first asked GitHub for again
+// after it, or a repository to look at that was last added to after it. A damaged
+// record says nothing of either.
 func (db *DB) Retrying(ctx context.Context, since time.Time) (bool, error) {
 	recs, err := db.s.List(ctx, retriesPrefix)
 	if err != nil {
@@ -127,5 +130,9 @@ func (db *DB) Retrying(ctx context.Context, since time.Time) (bool, error) {
 			return true, nil
 		}
 	}
-	return false, nil
+	looks, _, err := db.Looks(ctx)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(looks, func(l Look) bool { return l.AddedAt.After(since) }), nil
 }

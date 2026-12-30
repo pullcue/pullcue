@@ -58,10 +58,10 @@ func New(s store.Store) *DB {
 // expiringPrefixes returns the prefixes of every kind of record that can carry
 // an expiry, which are the ones the sweep reads: used linking states, retried
 // deliveries, removed installations, the setup progress, the queue's entries, the
-// records of its destinations, the failures kept for a commit, and pull requests.
-// No other record is ever given an expiry.
+// records of its destinations, the failures kept for a commit, pull requests, and
+// repositories that were looked at. No other record is ever given an expiry.
 func expiringPrefixes() []string {
-	return []string{linkStatesPrefix, retriesPrefix, uninstalledPrefix, setupPrefix, queuePrefix, destPrefix, unmatchedPrefix, prsPrefix}
+	return []string{linkStatesPrefix, retriesPrefix, uninstalledPrefix, setupPrefix, queuePrefix, destPrefix, unmatchedPrefix, prsPrefix, looksPrefix}
 }
 
 // Sweep deletes the records whose expiry has passed. The rest of what is stored
@@ -69,11 +69,27 @@ func expiringPrefixes() []string {
 func (db *DB) Sweep(ctx context.Context, now time.Time) error {
 	heads := map[string][]store.Record{}
 	return store.Sweep(ctx, db.s, now, expiringPrefixes(), func(ctx context.Context, key string) error {
-		if strings.HasPrefix(key, prsPrefix) {
+		switch {
+		case strings.HasPrefix(key, prsPrefix):
 			return db.sweepPR(ctx, key, now, heads)
+		case strings.HasPrefix(key, looksPrefix):
+			return db.sweepLook(ctx, key, now)
 		}
 		return db.s.Delete(ctx, key)
 	})
+}
+
+// stillExpired reads a record that the sweep found expired. expired is false if it
+// has gone, or has been given another expiry or none since.
+func (db *DB) stillExpired(ctx context.Context, key string, now time.Time) (r store.Record, expired bool, err error) {
+	r, err = db.s.Get(ctx, key)
+	if errors.Is(err, store.ErrNotFound) {
+		return store.Record{}, false, nil
+	}
+	if err != nil {
+		return store.Record{}, false, err
+	}
+	return r, !r.Expires.IsZero() && r.Expires.Before(now), nil
 }
 
 // deleteAll deletes every record whose key starts with prefix.

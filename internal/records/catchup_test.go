@@ -59,6 +59,9 @@ func TestExpiringPrefixes(t *testing.T) {
 	if _, err := db.SavePeopleCheck(testCtx, PeopleCheck{ChatFinishedAt: linked}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.AddMissed(testCtx, 7, 200, []time.Time{linked}, linked); err != nil {
+		t.Fatal(err)
+	}
 	// Records that expire.
 	if _, err := db.ClaimLinkState(testCtx, "state-1", linked.Add(10*time.Minute)); err != nil {
 		t.Fatal(err)
@@ -79,6 +82,20 @@ func TestExpiringPrefixes(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := db.Keep(testCtx, Unmatched{Installation: 7, Repository: 100, Commit: "aaa"}, linked); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.AddMissed(testCtx, 7, 100, []time.Time{linked}, linked); err != nil {
+		t.Fatal(err)
+	}
+	looks, _, err := db.Looks(testCtx)
+	if err != nil || len(looks) != 2 {
+		t.Fatalf("Looks = %+v, %v", looks, err)
+	}
+	l, _, err := db.ClaimLook(testCtx, looks[0], "a", linked.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.EndLook(testCtx, l, linked.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	// These go with their pull request.
@@ -108,8 +125,8 @@ func TestExpiringPrefixes(t *testing.T) {
 			expiring = append(expiring, r.Key)
 		}
 	}
-	if len(expiring) != 12 {
-		t.Errorf("records that go %v, want 12", expiring)
+	if len(expiring) != 13 {
+		t.Errorf("records that go %v, want 13", expiring)
 	}
 
 	if err := db.Sweep(testCtx, linked.Add(1000*time.Hour)); err != nil {
@@ -136,6 +153,28 @@ func TestRetrying(t *testing.T) {
 	}
 	is(linked.Add(-time.Second), true)
 	is(linked, false)
+
+	// So does a repository that is still to be looked at, by the last addition.
+	for _, now := range []time.Time{linked.Add(5 * time.Minute), linked.Add(20 * time.Minute)} {
+		if _, err := db.AddMissed(testCtx, 7, 100, []time.Time{now.Add(-time.Minute)}, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	is(linked.Add(19*time.Minute), true)
+	is(linked.Add(20*time.Minute), false)
+	looks, _, err := db.Looks(testCtx)
+	if err != nil || len(looks) != 1 {
+		t.Fatalf("Looks = %+v, %v", looks, err)
+	}
+	l, claimed, err := db.ClaimLook(testCtx, looks[0], "a", linked.Add(21*time.Minute))
+	if err != nil || !claimed {
+		t.Fatalf("ClaimLook = %v, %v", claimed, err)
+	}
+	is(linked.Add(19*time.Minute), true)
+	if _, err := db.EndLook(testCtx, l, linked.Add(21*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	is(linked.Add(19*time.Minute), false)
 }
 
 func TestFirstRetry(t *testing.T) {

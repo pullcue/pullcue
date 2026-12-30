@@ -597,14 +597,20 @@ func (db *DB) MergedPR(ctx context.Context, inst InstallationID, repo Repository
 }
 
 // DeleteRepository deletes everything stored about the pull requests of a
-// repository.
+// repository, and that it is to be looked at.
 func (db *DB) DeleteRepository(ctx context.Context, inst InstallationID, repo RepositoryID) error {
+	if err := db.s.Delete(ctx, lookKey(inst, repo)); err != nil {
+		return err
+	}
 	return db.deleteUnder(ctx, repoPart(inst, repo))
 }
 
 // DeleteInstallation deletes everything stored about the pull requests of an
-// installation.
+// installation, and which of its repositories are to be looked at.
 func (db *DB) DeleteInstallation(ctx context.Context, inst InstallationID) error {
+	if err := db.deleteAll(ctx, looksPrefix+installationPart(inst)); err != nil {
+		return err
+	}
 	return db.deleteUnder(ctx, installationPart(inst))
 }
 
@@ -632,16 +638,10 @@ func (db *DB) deleteUnder(ctx context.Context, part string) error {
 // head, and nothing names them all. So the pointers of its whole repository are
 // listed, once in a sweep, and heads keeps the listings between calls.
 func (db *DB) sweepPR(ctx context.Context, key string, now time.Time, heads map[string][]store.Record) error {
-	r, err := db.s.Get(ctx, key)
-	if errors.Is(err, store.ErrNotFound) {
-		return nil
-	}
-	if err != nil {
+	r, expired, err := db.stillExpired(ctx, key, now)
+	if err != nil || !expired {
+		// One that has not expired any more has been opened again.
 		return err
-	}
-	if r.Expires.IsZero() || !r.Expires.Before(now) {
-		// It has been opened again.
-		return nil
 	}
 	part := strings.TrimPrefix(key, prsPrefix)
 	if err := db.deleteAll(ctx, shownPrefix+part+"/"); err != nil {
