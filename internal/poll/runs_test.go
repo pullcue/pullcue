@@ -447,6 +447,37 @@ func TestWithoutTheActionsPermission(t *testing.T) {
 	})
 }
 
+// Requests for runs that are on their way together can all be refused. The log says it once.
+func TestSeveralRunsRefusedAtOnce(t *testing.T) {
+	inBubble(t, func(f *fixture) {
+		r := f.repo(100)
+		p := f.begin()
+		refused := 0
+		f.gh.Before = func(op string, _ int64, _ int) error {
+			if !strings.HasPrefix(op, "runs") {
+				return nil
+			}
+			f.mu.Lock()
+			refused++
+			f.mu.Unlock()
+			time.Sleep(time.Second)
+			return githubapp.ErrNoPermission
+		}
+		var numbers []int
+		for n := range 2 * atOnce {
+			numbers = append(numbers, n+1)
+		}
+		f.known(p, r, numbers...)
+		f.wantLines("before", beginsLine, doneLine)
+		f.until(at(10))
+		f.run(p)
+		if refused != atOnce {
+			t.Errorf("%d requests were refused, want the first %d", refused, atOnce)
+		}
+		f.wantLines("the round", doneLine, noRunsLine)
+	})
+}
+
 // In an installation on selected repositories a quiet round does not list them because of
 // a merged pull request. A run is not told once its repository has left, although GitHub
 // still gives it and PullCue has not heard.
