@@ -4,11 +4,15 @@ Notifications for you and your team in Slack when a GitHub pull request needs at
 
 <p align="center"><img src="assets/banner-dark.png" alt="PullCue"></p>
 
+<img src="docs/usage/slack/images/dm-approved%403x.png" width="400px" align="right"/>
+
 PullCue tells people in Slack when a pull request on GitHub needs them. Authors get a direct message when their pull request has every approval it needs, when a reviewer requests changes, when its checks fail, or when a workflow fails after it merges. 
 
 Teams get their review requests posted in their own channel, once per pull request, with a follow-up when it is approved, merged or closed. Each change sends one message, however many times GitHub reports it.
 
 ## What it does
+
+<img src="docs/usage/slack/images/card-medium%403x.png" width="400px" align="right"/>
 
 - **Personal notifications.** A Slack DM to a PR's author when the PR has all the reviews it needs, when a reviewer requests changes, when its checks fail, or when a workflow fails after it merges. Each user chooses which they want.
 - **Channel notifications.** Posts in a Slack channel about the PRs you choose for it, for example "PRs in these repositories where this team is asked to review". PullCue posts once per PR, then reports approval, another review being required, merge and close against that message.
