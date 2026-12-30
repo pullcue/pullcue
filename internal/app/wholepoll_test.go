@@ -6,6 +6,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"io"
 	"math/rand/v2"
 	"net/http"
 	"slices"
@@ -263,4 +264,98 @@ func TestWholeRepositoryThatJoins(t *testing.T) {
 		}
 		s.wantDone()
 	})
+}
+
+// A workflow run fails after a merge, and its webhook comes before that of the merge, so
+// it leads to nothing. The next round tells of it once and on time, or once Slack works if
+// that takes no messages for hours in which the rounds hand the run over again.
+func TestWholeRunThatFailsBeforeItsMerge(t *testing.T) {
+	for name, down := range map[string]time.Duration{"Slack works": 0, "Slack fails": 4 * time.Hour} {
+		t.Run(name, func(t *testing.T) {
+			onEachStore(t, func(t *testing.T, st store.Store) {
+				s := newSite(t, st)
+				a, b := s.start("a", parts{}), s.start("b", parts{})
+				defer a.stop()
+				defer b.stop()
+				s.hub.to = a.handler
+				time.Sleep(26 * time.Minute)
+				s.hub.change(wholeNumber, nil)
+				s.hub.send(opened)
+				time.Sleep(time.Minute)
+				if down > 0 {
+					s.chat.Fail(chattest.ErrRetryable)
+				}
+				s.hub.change(wholeNumber, mergeNow)
+				s.hub.send(runFails)
+				time.Sleep(10 * time.Second)
+				s.hub.send(merging)
+				time.Sleep(time.Minute)
+				s.wantLines("before the next round")
+				time.Sleep(5*time.Minute + down)
+				want := workflowLine
+				if down > 0 {
+					s.wantLines("while Slack fails")
+					s.chat.Fail(nil)
+					time.Sleep(20 * time.Minute)
+					want += " (late)"
+				}
+				s.wantLines("in the end", want)
+				time.Sleep(3 * time.Hour)
+				s.wantLines("afterwards")
+				s.wantDone()
+			})
+		})
+	}
+}
+
+// PullCue is down for two days. A pull request merges on the first of them, and a
+// workflow fails after it. The author is told after the next start, once and as late.
+func TestWholeRunDuringAnOutage(t *testing.T) {
+	onEachStore(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		a := s.start("a", parts{})
+		s.hub.to = a.handler
+		time.Sleep(26 * time.Minute)
+		s.hub.change(wholeNumber, nil)
+		s.hub.send(opened)
+		time.Sleep(6 * time.Minute)
+		a.stop()
+		s.hub.to = nil
+		s.hub.change(wholeNumber, mergeNow)
+		s.hub.send(merging)
+		s.hub.send(runFails)
+		time.Sleep(48 * time.Hour)
+		s.wantLines("during the outage")
+		b := s.start("b", parts{})
+		defer b.stop()
+		s.hub.to = b.handler
+		time.Sleep(20 * time.Minute)
+		s.wantLines("after the outage", workflowLine+" (late)")
+		time.Sleep(3 * time.Hour)
+		s.wantLines("afterwards")
+		s.wantDone()
+	})
+}
+
+// PullCue asks GitHub for the workflow runs on a commit with the ETag of its last answer,
+// so that GitHub does not count the request.
+func TestRunsAreAskedForWithTheETag(t *testing.T) {
+	g := installations{ownedAppOn(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost:
+			_, _ = io.WriteString(w, `{"token":"t","expires_at":"2099-01-01T00:00:00Z"}`)
+		case r.Header.Get("If-None-Match") == `"one"`:
+			w.WriteHeader(http.StatusNotModified)
+		default:
+			w.Header().Set("ETag", `"one"`)
+			_, _ = io.WriteString(w, `{"workflow_runs":[{"id":900,"status":"completed"}]}`)
+		}
+	})}
+	first, ok, err := g.FinishedRuns(t.Context(), wholeInstallation, "pullcue", "sandbox", wholeMerge, "")
+	if err != nil || !ok || first.NotModified || len(first.Runs) != 1 {
+		t.Fatalf("the first answer is %+v, %v, %v", first, ok, err)
+	}
+	if again, ok, err := g.FinishedRuns(t.Context(), wholeInstallation, "pullcue", "sandbox", wholeMerge, first.ETag); err != nil || !ok || !again.NotModified {
+		t.Errorf("the second answer is %+v, %v, %v, want that nothing has changed", again, ok, err)
+	}
 }
