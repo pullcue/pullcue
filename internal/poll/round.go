@@ -165,7 +165,6 @@ func (r *round) covered(ctx context.Context, work []*subject) ([]*subject, error
 	}); err != nil {
 		return nil, err
 	}
-	r.forget(r.record.Installation, covers)
 	return slices.DeleteFunc(work, func(s *subject) bool {
 		if !covers[s.RepositoryID] && s.failing {
 			r.record.NoteSuccess(s.ref)
@@ -200,8 +199,12 @@ func (r *round) bring(ctx context.Context, s *subject) error {
 			}
 		}
 		if !known && r.inst.RepositorySelection == selected {
-			inst, covered, err := r.github.RepositoryInstallationByID(ctx, s.RepositoryID)
-			if err != nil {
+			var inst githubapp.Installation
+			var covered bool
+			if err := r.ask(func() (err error) {
+				inst, covered, err = r.github.RepositoryInstallationByID(ctx, s.RepositoryID)
+				return err
+			}); err != nil {
 				return fmt.Errorf("asking whether the installation covers the repository: %w", err)
 			}
 			if !covered || inst.ID != r.inst.ID {

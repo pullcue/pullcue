@@ -972,33 +972,45 @@ func TestTheCoverCannotBeRead(t *testing.T) {
 	})
 }
 
-// A repository leaves and comes back within the hour. Its records are gone, so the next
-// round compares its pull requests again, although GitHub's answers are the same.
-func TestARepositoryThatComesBack(t *testing.T) {
+// A rate limit on the question whether a repository is covered ends the round. It is no
+// failure of the pull requests, and they are not asked about before the wait is over.
+func TestTheCoverMeetsARateLimit(t *testing.T) {
 	inBubble(t, func(f *fixture) {
 		f.gh.Accounts[0].RepositorySelection = selected
-		stays, r := f.repo(200), f.repo(100)
+		f.repo(100).Many(40, at(1), time.Second)
 		p := f.begin()
-		stays.Put(at(3), open(1))
-		stays.Put(at(3), open(2))
-		r.Put(at(4), open(3))
+		f.gh.Before = func(op string, _ int64, _ int) error {
+			if op == "installation" {
+				return githubtest.RefusedLimit(at(12))
+			}
+			return nil
+		}
+		f.wantLines("the start", beginsLine)
+		f.gh.Made()
 		f.run(p)
 		f.until(at(10))
 		f.run(p)
-		f.wantPasses("before", "r100#3 17 10:00", "r200#1 17 10:00", "r200#2 17 10:00")
+		asked := 0
+		for _, c := range f.gh.Made() {
+			if c == "installation" {
+				asked++
+			}
+		}
+		if asked == 0 || asked > AtOnce {
+			t.Errorf("asked %d times who covers the repository, want no more than the %d at once", asked, AtOnce)
+		}
+		f.wantPasses("the limit")
+		f.wantFailing("the limit")
+		f.wantFinished("the limit", at(0))
+		f.wantLines("the limit", limitLine+"2026-12-17T10:12:00.000Z err=")
 
-		f.leave(100)
-		stays.Put(at(12), open(1))
+		f.gh.Before = nil
 		f.until(at(15))
 		f.run(p)
-		f.wantPasses("while it is away", "r200#1 17 10:10")
-		if !p.remembered(records.PRRef{Installation: 7, Repository: 200, Number: 2}, answer{state: githubapp.PROpen, updated: at(3), head: "aaa"}) {
-			t.Error("the answer about the repository that stays is forgotten too")
+		if got := f.entries(); len(got) != 40 {
+			t.Errorf("queued %d after the wait, want all 40", len(got))
 		}
-		f.gh.Covers[100] = 7
-		f.until(at(20))
-		f.run(p)
-		f.wantPasses("once it is back", "r100#3 17 10:04")
+		f.wantFinished("after the wait", at(15))
 	})
 }
 
