@@ -419,6 +419,66 @@ func TestLiveUpdatedPullRequests(t *testing.T) {
 	}
 }
 
+// TestLiveSearchPullRequests searches the pullcue organisation, as its installation, and
+// compares what it says of pullcue/outage-test with that repository's own list and with
+// the read of one pull request. It changes nothing.
+func TestLiveSearchPullRequests(t *testing.T) {
+	a, _ := liveApp(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	inst, ok, err := a.RepositoryInstallation(ctx, "pullcue", "outage-test")
+	if err != nil || !ok {
+		t.Fatalf("the repository's installation: %v, installed %v", err, ok)
+	}
+	c := a.Client(inst.ID)
+	list, ok, err := c.PullRequestsUpdatedSince(ctx, "pullcue", "outage-test", time.Time{})
+	if err != nil || !ok || len(list.PullRequests) < 2 {
+		t.Fatalf("the repository's list: %d pull requests, ok %v, err %v", len(list.PullRequests), ok, err)
+	}
+	// Half of the list, so that the search has to leave some out.
+	since := list.PullRequests[len(list.PullRequests)/2].UpdatedAt
+	found, err := c.SearchPullRequests(ctx, inst.Account.Login, since)
+	if err != nil || found.Hidden != 0 || found.Crowded != nil {
+		t.Fatalf("the search: %d hidden, crowded %v, err %v", found.Hidden, found.Crowded, err)
+	}
+	var got, want []UpdatedPullRequest
+	failed := FoundPullRequest{}
+	for _, p := range found.PullRequests {
+		if p.RepositoryID == 0 || p.Owner != "pullcue" || p.Name == "" || p.Number == 0 || p.BaseBranch == "" || len(p.HeadSHA) != 40 ||
+			(p.State == PROpen) != p.ClosedAt.IsZero() || (p.State == PRMerged) == p.MergedAt.IsZero() {
+			t.Errorf("found %+v", p)
+		}
+		if p.RepositoryID == list.RepositoryID {
+			got = append(got, UpdatedPullRequest{Number: p.Number, UpdatedAt: p.UpdatedAt, State: p.State, ClosedAt: p.ClosedAt})
+			if p.FailedChecks > failed.FailedChecks {
+				failed = p
+			}
+		}
+	}
+	for _, p := range list.PullRequests {
+		if !p.UpdatedAt.Before(since) {
+			want = append(want, p)
+		}
+	}
+	byNumber := func(a, b UpdatedPullRequest) int { return a.Number - b.Number }
+	slices.SortFunc(got, byNumber)
+	slices.SortFunc(want, byNumber)
+	if !slices.Equal(got, want) {
+		t.Errorf("in the search\n%+v\nin the repository's list\n%+v", got, want)
+	}
+	t.Logf("%d pull requests since %v, %d of them in pullcue/outage-test", len(found.PullRequests), since, len(got))
+	if failed.Number == 0 {
+		t.Fatal("no pull request with a failed check")
+	}
+	pr, ok, err := c.PullRequest(ctx, failed.Owner, failed.Name, failed.Number, true)
+	if err != nil || !ok || !pr.UpdatedAt.Equal(failed.UpdatedAt) || pr.HeadSHA != failed.HeadSHA || pr.BaseBranch != failed.BaseBranch || !pr.MergedAt.Equal(failed.MergedAt) {
+		t.Errorf("read %+v, ok %v, err %v, found %+v", pr, ok, err, failed)
+	}
+	if n := len(slices.DeleteFunc(pr.Checks, func(c Check) bool { return !c.Failed() })); n != failed.FailedChecks {
+		t.Errorf("pull request %d has %d failed checks, and %d in the search", failed.Number, n, failed.FailedChecks)
+	}
+}
+
 // TestLiveFinishedRuns lists the workflow runs on the merge commit of a pull request of
 // pullcue/outage-test, one of which failed. It changes nothing.
 func TestLiveFinishedRuns(t *testing.T) {

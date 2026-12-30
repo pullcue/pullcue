@@ -90,6 +90,33 @@ query UpdatedPullRequests($owner: String!, $name: String!, $after: String) {
   }
 }
 
+# The pull requests that a search finds, after the cursor $after, each with how many of
+# its checks are in each state. The counts are of all the checks, although the list that
+# they belong to has to be asked for one.
+query SearchPullRequests($search: String!, $after: String) {
+  search(query: $search, type: ISSUE, first: 100, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      ... on PullRequest {
+        number
+        state
+        updatedAt
+        mergedAt
+        closedAt
+        baseRefName
+        headRefOid
+        repository { databaseId nameWithOwner }
+        statusCheckRollup {
+          contexts(first: 1) {
+            checkRunCountsByState { state count }
+            statusContextCountsByState { state count }
+          }
+        }
+      }
+    }
+  }
+}
+
 # One page of checks: check runs and commit statuses, each with whether the
 # pull request's base branch requires it.
 fragment Checks on StatusCheckRollupContextConnection {

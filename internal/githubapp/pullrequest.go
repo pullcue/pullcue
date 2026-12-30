@@ -371,7 +371,7 @@ func (c *Client) PullRequestsUpdatedSince(ctx context.Context, owner, name strin
 
 // query runs one operation from queries as the installation and decodes its
 // data into out. An answer with errors is a *GraphQLError, unless they only hide
-// a requested reviewer. The call is reported to Observe as observed.
+// a requested reviewer or a result of a search. The call is reported to Observe as observed.
 func (c *Client) query(ctx context.Context, observed, operation string, vars map[string]any, out any) error {
 	creds, err := c.credentials(ctx)
 	if err != nil {
@@ -406,7 +406,7 @@ func (a *App) graph(ctx context.Context, creds credentials, operation string, va
 	if noData && len(resp.Errors) == 0 && resp.Message != "" {
 		resp.Errors = []GraphQLMessage{{Message: resp.Message}}
 	}
-	if slices.ContainsFunc(resp.Errors, func(m GraphQLMessage) bool { return !m.hidesReviewer() }) {
+	if slices.ContainsFunc(resp.Errors, func(m GraphQLMessage) bool { return !m.hidesReviewer() && !m.hidesResult() }) {
 		e := &GraphQLError{Errors: resp.Errors}
 		if e.rateLimited() {
 			e.LimitedUntil = limitedUntil(h, a.now())
