@@ -30,6 +30,7 @@ const (
 	VarGitHubOwner        = "PULLCUE_GITHUB_OWNER"
 	VarStoreURL           = "PULLCUE_STORE_URL"
 	VarFirestoreCredFile  = "PULLCUE_FIRESTORE_CREDENTIALS_FILE"
+	VarPostgresPassword   = "PULLCUE_POSTGRES_PASSWORD"
 	VarListenAddr         = "PULLCUE_LISTEN_ADDR"
 	VarStatusListenAddr   = "PULLCUE_STATUS_LISTEN_ADDR"
 	VarMetricsListenAddr  = "PULLCUE_METRICS_LISTEN_ADDR"
@@ -123,6 +124,8 @@ type Config struct {
 	StoreURL string
 	// Firestore holds the settings of the Firestore store.
 	Firestore Firestore
+	// Postgres holds the settings of the Postgres store.
+	Postgres Postgres
 	// SetupToken puts PullCue in setup mode while it is set, and is what
 	// signing in to the setup page asks for.
 	SetupToken Secret[string]
@@ -178,6 +181,12 @@ type Firestore struct {
 	// to the config directory unless it is absolute. Empty means Google's
 	// standard discovery.
 	CredentialsFile string
+}
+
+// Postgres holds the settings of the Postgres store.
+type Postgres struct {
+	// Password is the database user's password.
+	Password Secret[string]
 }
 
 // Slack holds the Slack App's tokens.
@@ -252,8 +261,8 @@ type Options struct {
 	// invalid value still fails.
 	KeepInvalidCredentials bool
 	// StoreURLsElsewhere is for a command that is given its store URLs as
-	// arguments, as copy-store is. A Firestore credentials file is then
-	// accepted whatever PULLCUE_STORE_URL names.
+	// arguments, as copy-store is. A Firestore credentials file and a Postgres
+	// password are then accepted whatever PULLCUE_STORE_URL names.
 	StoreURLsElsewhere bool
 }
 
@@ -328,7 +337,8 @@ type loader struct {
 	// keepInvalid puts a credential's problem in invalid, not in errs.
 	keepInvalid bool
 	invalid     map[string]error
-	// anyStoreURL accepts a Firestore credentials file with any store URL.
+	// anyStoreURL accepts a Firestore credentials file and a Postgres password
+	// with any store URL.
 	anyStoreURL bool
 }
 
@@ -411,6 +421,7 @@ func (l *loader) load() Config {
 		TLS:        l.tls(),
 		StoreURL:   l.get(VarStoreURL),
 		Firestore:  l.firestore(),
+		Postgres:   l.postgres(),
 		SetupToken: l.setupToken(),
 		Slack: Slack{
 			BotToken: l.secretString(VarSlackBotToken),
@@ -475,6 +486,23 @@ func (l *loader) firestore() Firestore {
 		return Firestore{}
 	}
 	return Firestore{CredentialsFile: l.path(file)}
+}
+
+// postgres reads the Postgres store's settings. A password with a store URL
+// that is not Postgres's means the URL was forgotten, unless the command names
+// its stores itself.
+func (l *loader) postgres() Postgres {
+	password := l.secretString(VarPostgresPassword)
+	if !password.IsSet() {
+		return Postgres{}
+	}
+	url := l.get(VarStoreURL)
+	if !l.anyStoreURL && !strings.HasPrefix(url, "postgres://") && !strings.HasPrefix(url, "postgresql://") {
+		l.fail("%s is set, but %s does not name a Postgres database: set %s to postgres://<user>@<host>:<port>/<database>, or unset %s",
+			VarPostgresPassword, VarStoreURL, VarStoreURL, VarPostgresPassword)
+		return Postgres{}
+	}
+	return Postgres{Password: password}
 }
 
 // setupToken reads the setup token, which must be long enough not to be

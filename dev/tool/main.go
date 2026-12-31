@@ -259,6 +259,7 @@ func openStore(ctx context.Context) (store.Store, error) {
 	}
 	return store.Open(ctx, cfg.StoreURL, store.Options{
 		GoogleCredentialsFile: cfg.Firestore.CredentialsFile,
+		PostgresPassword:      cfg.Postgres.Password.Reveal(),
 		Log:                   slog.New(slog.NewTextHandler(os.Stderr, nil)),
 	})
 }

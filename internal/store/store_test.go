@@ -480,7 +480,7 @@ func TestOpen(t *testing.T) {
 		t.Fatalf("Open(mem:) gave %T, want *Memory", s)
 	}
 
-	for _, url := range []string{"file:", "postgres://x", "mem:x"} {
+	for _, url := range []string{"file:", "mysql://x", "postgres://x", "mem:x"} {
 		if s, err := Open(context.Background(), url, Options{}); err == nil {
 			_ = s.Close()
 			t.Errorf("Open(%q) succeeded", url)
@@ -603,7 +603,11 @@ func TestDescribe(t *testing.T) {
 		{"firestore://example/pullcue", "the database pullcue of the Google Cloud project example", KindFirestore},
 		{"firestore://", "", KindUnknown},
 		{"file:", "", KindUnknown},
+		{"postgres://pullcue%40my-project.iam@10.20.0.5/pullcue?sslmode=verify-ca", "the database pullcue on the Postgres server 10.20.0.5, as pullcue@my-project.iam", KindPostgres},
+		{"postgresql://pullcue@db.example.com:5433/apps", "the database apps on the Postgres server db.example.com:5433, as pullcue", KindPostgres},
 		{"postgres://user:password@db.example.com/pullcue", "", KindUnknown},
+		{"postgres://db.example.com/pullcue", "", KindUnknown},
+		{"mysql://user:password@db.example.com/pullcue", "", KindUnknown},
 	}
 	for _, tt := range tests {
 		if name, kind := Describe(tt.url); name != tt.name || kind != tt.kind {
@@ -615,8 +619,8 @@ func TestDescribe(t *testing.T) {
 // A URL meant for another database can hold a password, which the error must
 // not.
 func TestOpenUnknownBackend(t *testing.T) {
-	_, err := Open(context.Background(), "postgres://user:hunter2@db.example.com/pullcue", Options{})
-	if err == nil || strings.Contains(err.Error(), "hunter2") || !strings.Contains(err.Error(), `"postgres://..." names no known backend`) {
+	_, err := Open(context.Background(), "mysql://user:hunter2@db.example.com/pullcue", Options{})
+	if err == nil || strings.Contains(err.Error(), "hunter2") || !strings.Contains(err.Error(), `"mysql://..." names no known backend`) {
 		t.Errorf("err = %v", err)
 	}
 }

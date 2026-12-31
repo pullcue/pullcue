@@ -40,6 +40,14 @@ These two are the block from [Create the Slack App](slack-app.md).
 
 The setup token alone decides the mode. While it is set, PullCue serves the setup page and sends nothing, even when every credential works. Without it, PullCue runs normally, and if a credential is missing or refused it says which and exits. A token set to nothing counts as not set.
 
+### Postgres
+
+Needed only when `PULLCUE_STORE_URL` names a Postgres database whose user has a password.
+
+| Variable | Secret | Purpose |
+|---|---|---|
+| `PULLCUE_POSTGRES_PASSWORD` | Yes | The password of the user in `PULLCUE_STORE_URL`. It never goes in the address, and PullCue does not start if it finds one there |
+
 ### Optional
 
 | Variable | Default | Purpose |
@@ -72,6 +80,7 @@ Each secret can be read from a file instead. Add `_FILE` to the variable's name 
 - `PULLCUE_SLACK_BOT_TOKEN_FILE`
 - `PULLCUE_SLACK_APP_TOKEN_FILE`
 - `PULLCUE_SETUP_TOKEN_FILE`
+- `PULLCUE_POSTGRES_PASSWORD_FILE`
 
 The file holds the value alone, and one newline at the end is ignored. Setting both a variable and its `_FILE` form is an error.
 
@@ -97,7 +106,7 @@ PullCue looks for `settings.env` and `secrets.env` in its configuration director
 - **Order of precedence:** the process environment, then `secrets.env`, then `settings.env`.
 - **Either file may hold any variable.** The split exists so that the two can be handled differently.
 - **An empty value counts as not set.** Variables PullCue does not know are ignored.
-- **Relative paths.** A path in a `_FILE` variable, `PULLCUE_TLS_CERT_FILE`, `PULLCUE_TLS_KEY_FILE` or `PULLCUE_FIRESTORE_CREDENTIALS_FILE` is relative to the configuration directory. The path in `PULLCUE_STORE_URL` is relative to the directory PullCue is started in.
+- **Relative paths.** A path in a `_FILE` variable, `PULLCUE_TLS_CERT_FILE`, `PULLCUE_TLS_KEY_FILE` or `PULLCUE_FIRESTORE_CREDENTIALS_FILE` is relative to the configuration directory. A path in `PULLCUE_STORE_URL` is relative to the directory PullCue is started in.
 
 On Kubernetes there are usually no files, and everything comes from the environment.
 
@@ -109,6 +118,24 @@ PullCue keeps a small amount of data: account links, each person's notification 
 |---|---|---|
 | A built-in file | `file:pullcue.db`, the default | One copy of PullCue only, with a disk that outlives it. On Kubernetes it needs a PersistentVolumeClaim (PVC), which the Helm chart creates. See [Keep the data in the built-in file](datastore-file.md) |
 | Cloud Firestore | `firestore://<project>`, or `firestore://<project>/<database>` for a database with a name of its own | Allows more than one copy of PullCue. Credentials are found the standard Google Cloud way, so on Google Cloud no secret is needed. See [Keep the data in Firestore](datastore-firestore.md) |
+| Postgres 15 or later | `postgres://<user>@<host>:<port>/<database>`. `postgresql://` works too, and the port is 5432 if you leave it out | Allows more than one copy of PullCue. The user's password goes in `PULLCUE_POSTGRES_PASSWORD`. See [The address of a Postgres database](#the-address-of-a-postgres-database) |
+
+### The address of a Postgres database
+
+PullCue keeps its data in one table, `pullcue_records`, and creates it when it starts if the user has the right to create tables. The database must have the encoding UTF8.
+
+Write `%40` for an `@` in the user's name. After a `?`, the address can have these parameters, separated by `&`, and PullCue does not start if it finds another:
+
+| Parameter | Purpose |
+|---|---|
+| `sslmode` | How the connection is encrypted. `verify-full` encrypts it, and checks the server's certificate and that the certificate has the host's name. `verify-ca` leaves out the check of the name, and `require` checks nothing unless `sslrootcert` is set. `disable` turns encryption off. If you leave `sslmode` out, the connection is encrypted only if the server offers it. PullCue logs a warning when a connection to another machine is not encrypted |
+| `sslrootcert` | The path of the certificate of the CA that signed the server's certificate. If you leave it out, `verify-full` and `verify-ca` accept the CAs that the system trusts |
+| `sslcert`, `sslkey` | The paths of a client certificate and its key, for a server that asks for one |
+| `connect_timeout` | How many seconds opening a connection can take. The default is 15 |
+| `options` | Settings for the connection, such as `-csearch_path%3Dapps`, which keeps the table in the schema `apps`. Write `%3D` for an `=` and `%20` for a space |
+| `application_name` | The name that Postgres shows for PullCue's connections |
+
+PullCue does not read Postgres's own environment variables, such as `PGHOST` and `PGPASSWORD`, and does not start if one of them is set.
 
 ### More than one copy
 

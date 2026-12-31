@@ -83,9 +83,11 @@ type Expirer interface {
 
 // The prefixes of the URLs Open understands.
 const (
-	schemeFile      = "file:"
-	schemeMem       = "mem:"
-	schemeFirestore = "firestore://"
+	schemeFile       = "file:"
+	schemeMem        = "mem:"
+	schemeFirestore  = "firestore://"
+	schemePostgres   = "postgres://"
+	schemePostgresql = "postgresql://"
 )
 
 // DefaultFile is the file the default store uses, relative to the working
@@ -101,6 +103,9 @@ type Options struct {
 	// TokenTimeout limits each request to Google for a token made with a
 	// credentials file. Zero means as long as a call to Firestore may take.
 	TokenTimeout time.Duration
+	// PostgresPassword is the database user's password, for the Postgres
+	// backend. Empty means that the server is expected to ask for none.
+	PostgresPassword string
 	// Log receives the backend's warnings. Nil discards them.
 	Log *slog.Logger
 }
@@ -118,6 +123,9 @@ func (o Options) log() *slog.Logger {
 // "firestore://<project>" or "firestore://<project>/<database>" is a Cloud
 // Firestore database in Native mode; Open writes and deletes one document
 // there, so that a database PullCue cannot use is reported now.
+// "postgres://<user>@<host>:<port>/<database>", or the same with postgresql://,
+// is a Postgres database; Open creates PullCue's table there if it is missing,
+// and checks that PullCue can use it.
 func Open(ctx context.Context, url string, opts Options) (Store, error) {
 	switch {
 	case url == "":
@@ -132,6 +140,8 @@ func Open(ctx context.Context, url string, opts Options) (Store, error) {
 		return NewMemory(), nil
 	case strings.HasPrefix(url, schemeFirestore):
 		return openFirestore(ctx, url, opts)
+	case isPostgresURL(url):
+		return openPostgres(ctx, url, opts)
 	default:
 		// A URL meant for another database can hold a password.
 		if scheme, _, ok := strings.Cut(url, "://"); ok {
@@ -151,6 +161,7 @@ const (
 	// KindMemory loses its records when PullCue stops.
 	KindMemory
 	KindFirestore
+	KindPostgres
 )
 
 // Describe says in words what a store URL names, such as "the file
@@ -170,6 +181,12 @@ func Describe(url string) (name string, kind Kind) {
 			return "", KindUnknown
 		}
 		return fmt.Sprintf("the database %s of the Google Cloud project %s", database, project), KindFirestore
+	case isPostgresURL(url):
+		a, err := parsePostgresURL(url)
+		if err != nil {
+			return "", KindUnknown
+		}
+		return fmt.Sprintf("the database %s on the Postgres server %s, as %s", a.database, a.host, a.user), KindPostgres
 	default:
 		return "", KindUnknown
 	}

@@ -776,6 +776,35 @@ func TestFirestoreCredentialsFile(t *testing.T) {
 	}
 }
 
+func TestPostgresPassword(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "password"), []byte("hunter2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, password := range []string{"PULLCUE_POSTGRES_PASSWORD=hunter2", "PULLCUE_POSTGRES_PASSWORD_FILE=password"} {
+		for _, url := range []string{"postgres://pullcue@db.example.com/pullcue", "postgresql://pullcue@db.example.com/pullcue"} {
+			cfg, _, err := Load(dir, []string{"PULLCUE_STORE_URL=" + url, password})
+			if err != nil || cfg.Postgres.Password.Reveal() != "hunter2" {
+				t.Errorf("%s with %s: %q, %v", password, url, cfg.Postgres.Password.Reveal(), err)
+			}
+			if text := fmt.Sprintf("%v %+v", cfg, cfg); strings.Contains(text, "hunter2") {
+				t.Errorf("the printed configuration shows the password: %s", text)
+			}
+		}
+		for _, url := range []string{"", "file:pullcue.db", "firestore://p"} {
+			env := []string{password, "PULLCUE_STORE_URL=" + url}
+			_, _, err := Load(dir, env)
+			if err == nil || !strings.Contains(err.Error(), "PULLCUE_POSTGRES_PASSWORD is set") || !strings.Contains(err.Error(), "PULLCUE_STORE_URL") || strings.Contains(err.Error(), "hunter2") {
+				t.Errorf("%s with %q: error = %v, want one that names both variables", password, url, err)
+			}
+			cfg, _, err := LoadWith(dir, env, Options{StoreURLsElsewhere: true})
+			if err != nil || cfg.Postgres.Password.Reveal() != "hunter2" {
+				t.Errorf("%s with %q and StoreURLsElsewhere: %v", password, url, err)
+			}
+		}
+	}
+}
+
 func TestAppID(t *testing.T) {
 	for _, v := range []string{"abc", "0", "-3", "1.5"} {
 		if _, _, err := Load(t.TempDir(), []string{"PULLCUE_GITHUB_APP_ID=" + v}); err == nil {
