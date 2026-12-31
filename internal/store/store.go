@@ -101,11 +101,17 @@ type Options struct {
 	// the Firestore backend. Empty means Google's standard discovery.
 	GoogleCredentialsFile string
 	// TokenTimeout limits each request to Google for a token made with a
-	// credentials file. Zero means as long as a call to Firestore may take.
+	// credentials file. Zero means 10 seconds.
 	TokenTimeout time.Duration
 	// PostgresPassword is the database user's password, for the Postgres
 	// backend. Empty means that the server is expected to ask for none.
 	PostgresPassword string
+	// PostgresGoogleIAM makes the Postgres backend sign in with a Google access
+	// token in place of the password, as Cloud SQL's IAM login asks.
+	PostgresGoogleIAM bool
+	// PostgresGoogleCredentialsFile is the path of a Google credentials file for
+	// that token. Empty means Google's standard discovery.
+	PostgresGoogleCredentialsFile string
 	// Log receives the backend's warnings. Nil discards them.
 	Log *slog.Logger
 }

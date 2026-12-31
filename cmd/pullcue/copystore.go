@@ -35,9 +35,10 @@ https://pullcue.dev/docs/installation/datastore-firestore/`
 
 // copyStore runs "pullcue copy-store" with its arguments and returns the
 // exit code: 0 when the copy is done, 1 when it failed, and 2 for a usage
-// error. The configuration is read only for the Google credentials file and the
-// Postgres password, which are used whatever PULLCUE_STORE_URL names: the copy
-// may run before the URL is changed, or to move back from another store.
+// error. The configuration is read only for Firestore's Google credentials file
+// and for how to sign in to Postgres, which are used whatever PULLCUE_STORE_URL
+// names: the copy may run before the URL is changed, or to move back from another
+// store.
 func copyStore(ctx context.Context, args, environ []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("copy-store", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -70,9 +71,11 @@ func copyStore(ctx context.Context, args, environ []string, stdout, stderr io.Wr
 		return fail(fmt.Errorf("loading the configuration: %w", err))
 	}
 	opts := store.Options{
-		GoogleCredentialsFile: cfg.Firestore.CredentialsFile,
-		PostgresPassword:      cfg.Postgres.Password.Reveal(),
-		Log:                   log,
+		GoogleCredentialsFile:         cfg.Firestore.CredentialsFile,
+		PostgresPassword:              cfg.Postgres.Password.Reveal(),
+		PostgresGoogleIAM:             cfg.Postgres.GoogleIAM,
+		PostgresGoogleCredentialsFile: cfg.Postgres.GoogleCredentialsFile,
+		Log:                           log,
 	}
 	src, err := store.Open(ctx, *from, opts)
 	if err != nil {

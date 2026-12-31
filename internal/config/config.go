@@ -31,6 +31,8 @@ const (
 	VarStoreURL           = "PULLCUE_STORE_URL"
 	VarFirestoreCredFile  = "PULLCUE_FIRESTORE_CREDENTIALS_FILE"
 	VarPostgresPassword   = "PULLCUE_POSTGRES_PASSWORD"
+	VarPostgresAuth       = "PULLCUE_POSTGRES_AUTH"
+	VarPostgresCredFile   = "PULLCUE_POSTGRES_GOOGLE_CREDENTIALS_FILE"
 	VarListenAddr         = "PULLCUE_LISTEN_ADDR"
 	VarStatusListenAddr   = "PULLCUE_STATUS_LISTEN_ADDR"
 	VarMetricsListenAddr  = "PULLCUE_METRICS_LISTEN_ADDR"
@@ -185,8 +187,15 @@ type Firestore struct {
 
 // Postgres holds the settings of the Postgres store.
 type Postgres struct {
-	// Password is the database user's password.
+	// Password is the database user's password. It is never set together with
+	// GoogleIAM.
 	Password Secret[string]
+	// GoogleIAM signs in with a Google access token in place of a password.
+	GoogleIAM bool
+	// GoogleCredentialsFile is the path of a Google credentials file for that
+	// token, relative to the config directory unless it is absolute. Empty means
+	// Google's standard discovery.
+	GoogleCredentialsFile string
 }
 
 // Slack holds the Slack App's tokens.
@@ -261,8 +270,8 @@ type Options struct {
 	// invalid value still fails.
 	KeepInvalidCredentials bool
 	// StoreURLsElsewhere is for a command that is given its store URLs as
-	// arguments, as copy-store is. A Firestore credentials file and a Postgres
-	// password are then accepted whatever PULLCUE_STORE_URL names.
+	// arguments, as copy-store is. A Firestore credentials file and
+	// Postgres's variables are then accepted whatever PULLCUE_STORE_URL names.
 	StoreURLsElsewhere bool
 }
 
@@ -337,7 +346,7 @@ type loader struct {
 	// keepInvalid puts a credential's problem in invalid, not in errs.
 	keepInvalid bool
 	invalid     map[string]error
-	// anyStoreURL accepts a Firestore credentials file and a Postgres password
+	// anyStoreURL accepts a Firestore credentials file and Postgres's variables
 	// with any store URL.
 	anyStoreURL bool
 }
@@ -488,21 +497,48 @@ func (l *loader) firestore() Firestore {
 	return Firestore{CredentialsFile: l.path(file)}
 }
 
-// postgres reads the Postgres store's settings. A password with a store URL
+// The names that PULLCUE_POSTGRES_AUTH takes.
+const (
+	postgresAuthPassword  = "password"
+	postgresAuthGoogleIAM = "google-iam"
+)
+
+// postgres reads the Postgres store's settings. One of them with a store URL
 // that is not Postgres's means the URL was forgotten, unless the command names
 // its stores itself.
 func (l *loader) postgres() Postgres {
-	password := l.secretString(VarPostgresPassword)
-	if !password.IsSet() {
-		return Postgres{}
-	}
+	password, auth, file := l.secretString(VarPostgresPassword), l.get(VarPostgresAuth), l.get(VarPostgresCredFile)
 	url := l.get(VarStoreURL)
 	if !l.anyStoreURL && !strings.HasPrefix(url, "postgres://") && !strings.HasPrefix(url, "postgresql://") {
-		l.fail("%s is set, but %s does not name a Postgres database: set %s to postgres://<user>@<host>:<port>/<database>, or unset %s",
-			VarPostgresPassword, VarStoreURL, VarStoreURL, VarPostgresPassword)
-		return Postgres{}
+		for _, v := range []struct {
+			name string
+			set  bool
+		}{{VarPostgresPassword, password.IsSet()}, {VarPostgresAuth, auth != ""}, {VarPostgresCredFile, file != ""}} {
+			if v.set {
+				l.fail("%s is set, but %s does not name a Postgres database: set %s to postgres://<user>@<host>:<port>/<database>, or unset %s",
+					v.name, VarStoreURL, VarStoreURL, v.name)
+			}
+		}
 	}
-	return Postgres{Password: password}
+	p := Postgres{Password: password, GoogleIAM: auth == postgresAuthGoogleIAM}
+	switch auth {
+	case "", postgresAuthPassword:
+		if file != "" {
+			l.fail("%s is set, but PullCue does not sign in to Postgres with a Google token: set %s to %s, or unset %s",
+				VarPostgresCredFile, VarPostgresAuth, postgresAuthGoogleIAM, VarPostgresCredFile)
+		}
+	case postgresAuthGoogleIAM:
+		if password.IsSet() {
+			l.fail("%s is set, but with %s=%s PullCue signs in to Postgres with a Google token: unset one of the two",
+				VarPostgresPassword, VarPostgresAuth, postgresAuthGoogleIAM)
+		}
+		if file != "" {
+			p.GoogleCredentialsFile = l.path(file)
+		}
+	default:
+		l.fail("%s must be %s or %s", VarPostgresAuth, postgresAuthPassword, postgresAuthGoogleIAM)
+	}
+	return p
 }
 
 // setupToken reads the setup token, which must be long enough not to be

@@ -5,6 +5,7 @@ package store
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -89,11 +90,25 @@ const (
 	pgNoDatabase            = "3D000"
 )
 
+// cloudSQLRefusal starts Cloud SQL's message when it refuses a token. It gives the
+// same one whether the role, the instance's flag or the token's scope is wrong.
+// Postgres's own messages with that code have other reasons.
+const cloudSQLRefusal = "Cloud SQL IAM "
+
+// postgresTokenScope is the OAuth scope of a login to Cloud SQL.
+const postgresTokenScope = "https://www.googleapis.com/auth/sqlservice.login"
+
+// postgresTokenTimeout limits each request for a token that is made with a
+// credentials file, unless Options has another limit.
+const postgresTokenTimeout = 10 * time.Second
+
 // PullCue's variables, named here only in messages: the values arrive in Open's
 // arguments.
 const (
-	storeURLVariable         = "PULLCUE_STORE_URL"
-	postgresPasswordVariable = "PULLCUE_POSTGRES_PASSWORD"
+	storeURLVariable            = "PULLCUE_STORE_URL"
+	postgresPasswordVariable    = "PULLCUE_POSTGRES_PASSWORD"
+	postgresAuthVariable        = "PULLCUE_POSTGRES_AUTH"
+	postgresCredentialsVariable = "PULLCUE_POSTGRES_GOOGLE_CREDENTIALS_FILE"
 )
 
 // postgresParameters are the parameters that a Postgres store URL may have. All
@@ -249,7 +264,48 @@ func postgresConfig(storeURL string, a postgresAddress, opts Options) (*pgxpool.
 	// Postgres would then convert the values.
 	conn.RuntimeParams["client_encoding"] = "UTF8"
 	cfg.AfterConnect = warnUnencrypted(opts.log(), a.host)
+	if opts.PostgresGoogleIAM {
+		if !verifiesServer(conn) {
+			return nil, fmt.Errorf("with %s=google-iam PullCue sends the Postgres server a Google token, so it has to check the server's certificate first: set sslmode=verify-ca or sslmode=verify-full in %s, and sslrootcert to the path of the server's CA certificate", postgresAuthVariable, storeURLVariable)
+		}
+		fetch, err := googleTokenFetcher(opts.PostgresGoogleCredentialsFile, postgresCredentialsVariable, postgresTokenScope, cmp.Or(opts.TokenTimeout, postgresTokenTimeout))
+		if err != nil {
+			return nil, err
+		}
+		cfg.BeforeConnect = tokenAsPassword(newGoogleTokens(fetch))
+	}
 	return cfg, nil
+}
+
+// verifiesServer reports whether the driver checks the server's certificate in
+// every attempt that it makes to connect. Without a TLS configuration an attempt
+// is not encrypted. With sslmode=verify-ca the driver turns Go's own check off,
+// and checks the certificate in a function.
+func verifiesServer(c *pgx.ConnConfig) bool {
+	verifies := func(t *tls.Config) bool {
+		return t != nil && (!t.InsecureSkipVerify || t.VerifyPeerCertificate != nil)
+	}
+	return verifies(c.TLSConfig) && !slices.ContainsFunc(c.Fallbacks, func(f *pgconn.FallbackConfig) bool { return !verifies(f.TLSConfig) })
+}
+
+// tokenAsPassword gives a function that the pool calls before it opens a
+// connection. It sets the connection's password to a Google token. A connection
+// that is already open is left alone when its token ends, because Cloud SQL
+// leaves it open too.
+func tokenAsPassword(tokens *googleTokens) func(context.Context, *pgx.ConnConfig) error {
+	return func(ctx context.Context, c *pgx.ConnConfig) error {
+		ctx, cancel := context.WithTimeout(ctx, c.ConnectTimeout)
+		defer cancel()
+		token, err := tokens.token(ctx)
+		if errors.Is(err, context.DeadlineExceeded) {
+			err = errors.New("no answer came in time")
+		}
+		if err != nil {
+			return fmt.Errorf("PullCue could not get a Google token to sign in to the Postgres server: %w", err)
+		}
+		c.Password = token
+		return nil
+	}
 }
 
 // closeAtOnce closes the network connection of a connection that the driver has
@@ -294,8 +350,10 @@ func warnUnencrypted(log *slog.Logger, host string) func(context.Context, *pgx.C
 // No statement is sent a second time. One that ran out of time, or whose
 // connection broke, may have been carried out all the same.
 type Postgres struct {
-	pool     *pgxpool.Pool
-	addr     postgresAddress
+	pool *pgxpool.Pool
+	addr postgresAddress
+	// iam is set if PullCue signs in with a Google token.
+	iam      bool
 	pageSize int
 	timeout  time.Duration
 }
@@ -320,7 +378,7 @@ func openPostgres(ctx context.Context, storeURL string, opts Options) (*Postgres
 	if err != nil {
 		return nil, fmt.Errorf("preparing the connections to the Postgres server: %w", err)
 	}
-	p := &Postgres{pool: pool, addr: addr, pageSize: postgresPageSize, timeout: postgresStatementTimeout}
+	p := &Postgres{pool: pool, addr: addr, iam: opts.PostgresGoogleIAM, pageSize: postgresPageSize, timeout: postgresStatementTimeout}
 	if err := p.check(ctx); err != nil {
 		pool.Close()
 		return nil, err
@@ -553,6 +611,12 @@ func (p *Postgres) explain(err error) error {
 		return err
 	}
 	if pe, ok := errors.AsType[*pgconn.PgError](ce); ok {
+		switch {
+		case p.iam && pe.Code == pgInvalidPassword:
+			return fmt.Errorf("the Postgres server %s refused the login of %s, because the service account is not a database user of the instance: add it with gcloud sql users create %s --instance=<instance> --type=cloud_iam_service_account. The user in %s has to be the service account's email address without .gserviceaccount.com (%w)", p.addr.host, p.addr.user, p.addr.user, storeURLVariable, pe)
+		case p.iam && pe.Code == pgInvalidAuthorization && strings.HasPrefix(pe.Message, cloudSQLRefusal):
+			return fmt.Errorf("the Postgres server %s refused the Google token of %s: check that the service account has the role roles/cloudsql.instanceUser, that the instance has the flag cloudsql.iam_authentication turned on, and, if PullCue runs on a VM, that the access scopes of the machine include cloud-platform (%w)", p.addr.host, p.addr.user, pe)
+		}
 		switch pe.Code {
 		case pgInvalidPassword:
 			return fmt.Errorf("the Postgres server %s refused the password of the user %s: check %s, and the user in %s (%w)", p.addr.host, p.addr.user, postgresPasswordVariable, storeURLVariable, pe)

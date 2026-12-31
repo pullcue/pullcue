@@ -589,14 +589,7 @@ func newCA(t *testing.T, until time.Time) (cert, key string) {
 // The server's certificate names localhost, and no address.
 func TestPostgresCertificate(t *testing.T) {
 	db := postgrestest.New(t)
-	var pemText string
-	if err := db.Conn.QueryRow(context.Background(), "SELECT pg_read_file('/certs/ca.crt')").Scan(&pemText); err != nil {
-		t.Fatal(err)
-	}
-	ca := filepath.Join(t.TempDir(), "ca.crt")
-	if err := os.WriteFile(ca, []byte(pemText), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	ca := containerCA(t, db)
 	other, otherKey := newCA(t, time.Now().Add(time.Hour))
 	_, port, err := net.SplitHostPort(db.Host)
 	if err != nil {

@@ -292,9 +292,11 @@ func openStore(ctx context.Context, cfg config.Config, opts store.Options) (stor
 // storeOptions are the options the store is opened with in both modes.
 func storeOptions(cfg config.Config, log *slog.Logger) store.Options {
 	return store.Options{
-		GoogleCredentialsFile: cfg.Firestore.CredentialsFile,
-		PostgresPassword:      cfg.Postgres.Password.Reveal(),
-		Log:                   log,
+		GoogleCredentialsFile:         cfg.Firestore.CredentialsFile,
+		PostgresPassword:              cfg.Postgres.Password.Reveal(),
+		PostgresGoogleIAM:             cfg.Postgres.GoogleIAM,
+		PostgresGoogleCredentialsFile: cfg.Postgres.GoogleCredentialsFile,
+		Log:                           log,
 	}
 }
 

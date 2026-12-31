@@ -776,6 +776,66 @@ func TestFirestoreCredentialsFile(t *testing.T) {
 	}
 }
 
+func TestPostgresAuth(t *testing.T) {
+	const (
+		url      = "PULLCUE_STORE_URL=postgres://pullcue@db.example.com/pullcue"
+		password = "PULLCUE_POSTGRES_PASSWORD=hunter2"
+		auth     = "PULLCUE_POSTGRES_AUTH="
+		file     = "PULLCUE_POSTGRES_GOOGLE_CREDENTIALS_FILE="
+	)
+	dir := t.TempDir()
+	for _, tt := range []struct {
+		env []string
+		// want is a part of the error, or empty.
+		want string
+		// elsewhere is the same for a command that names its stores itself.
+		elsewhere string
+		iam       bool
+		file      string
+	}{
+		{env: []string{url}},
+		{env: []string{url, auth + "password", password}},
+		{env: []string{url, auth + "google-iam"}, iam: true},
+		{env: []string{url, auth + "google-iam", file + "key.json"}, iam: true, file: filepath.Join(dir, "key.json")},
+		{env: []string{url, auth + "google-iam", file + "/etc/key.json"}, iam: true, file: "/etc/key.json"},
+		{
+			env:       []string{url, auth + "google-iam", password},
+			want:      "PULLCUE_POSTGRES_PASSWORD is set, but with PULLCUE_POSTGRES_AUTH=google-iam",
+			elsewhere: "PULLCUE_POSTGRES_PASSWORD is set, but with PULLCUE_POSTGRES_AUTH=google-iam",
+		},
+		{
+			env:       []string{url, file + "key.json"},
+			want:      "PULLCUE_POSTGRES_GOOGLE_CREDENTIALS_FILE is set, but PullCue does not sign in to Postgres with a Google token",
+			elsewhere: "PULLCUE_POSTGRES_GOOGLE_CREDENTIALS_FILE is set, but PullCue does not sign in to Postgres with a Google token",
+		},
+		{env: []string{url, auth + "password", file + "key.json"}, want: "set PULLCUE_POSTGRES_AUTH to google-iam", elsewhere: "set PULLCUE_POSTGRES_AUTH to google-iam"},
+		{env: []string{url, auth + "Google-IAM"}, want: "PULLCUE_POSTGRES_AUTH must be password or google-iam", elsewhere: "PULLCUE_POSTGRES_AUTH must be password or google-iam"},
+		{env: []string{auth + "google-iam"}, want: "PULLCUE_POSTGRES_AUTH is set, but PULLCUE_STORE_URL does not name a Postgres database", iam: true},
+		{env: []string{"PULLCUE_STORE_URL=firestore://p", auth + "password"}, want: "PULLCUE_POSTGRES_AUTH is set, but PULLCUE_STORE_URL does not name a Postgres database"},
+		{
+			env:  []string{"PULLCUE_STORE_URL=file:pullcue.db", auth + "google-iam", file + "key.json"},
+			want: "PULLCUE_POSTGRES_GOOGLE_CREDENTIALS_FILE is set, but PULLCUE_STORE_URL does not name a Postgres database",
+			iam:  true, file: filepath.Join(dir, "key.json"),
+		},
+	} {
+		for _, o := range []struct {
+			opts Options
+			want string
+		}{{Options{}, tt.want}, {Options{KeepInvalidCredentials: true}, tt.want}, {Options{StoreURLsElsewhere: true}, tt.elsewhere}} {
+			cfg, _, err := LoadWith(dir, tt.env, o.opts)
+			if o.want != "" {
+				if err == nil || !strings.Contains(err.Error(), o.want) || strings.Contains(err.Error(), "hunter2") {
+					t.Errorf("%q with %+v: error %v, want %q in it", tt.env, o.opts, err, o.want)
+				}
+				continue
+			}
+			if err != nil || cfg.Postgres.GoogleIAM != tt.iam || cfg.Postgres.GoogleCredentialsFile != tt.file {
+				t.Errorf("%q with %+v: %+v, %v", tt.env, o.opts, cfg.Postgres, err)
+			}
+		}
+	}
+}
+
 func TestPostgresPassword(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "password"), []byte("hunter2\n"), 0o600); err != nil {

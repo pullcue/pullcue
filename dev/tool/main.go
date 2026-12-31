@@ -258,9 +258,11 @@ func openStore(ctx context.Context) (store.Store, error) {
 		return nil, fmt.Errorf("loading the configuration: %w", err)
 	}
 	return store.Open(ctx, cfg.StoreURL, store.Options{
-		GoogleCredentialsFile: cfg.Firestore.CredentialsFile,
-		PostgresPassword:      cfg.Postgres.Password.Reveal(),
-		Log:                   slog.New(slog.NewTextHandler(os.Stderr, nil)),
+		GoogleCredentialsFile:         cfg.Firestore.CredentialsFile,
+		PostgresPassword:              cfg.Postgres.Password.Reveal(),
+		PostgresGoogleIAM:             cfg.Postgres.GoogleIAM,
+		PostgresGoogleCredentialsFile: cfg.Postgres.GoogleCredentialsFile,
+		Log:                           slog.New(slog.NewTextHandler(os.Stderr, nil)),
 	})
 }
 

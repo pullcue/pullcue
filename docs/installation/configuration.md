@@ -42,11 +42,13 @@ The setup token alone decides the mode. While it is set, PullCue serves the setu
 
 ### Postgres
 
-Needed only when `PULLCUE_STORE_URL` names a Postgres database whose user has a password.
+Used only when `PULLCUE_STORE_URL` names a Postgres database. PullCue signs in with a password, or on Cloud SQL with IAM login and no password. If one of these is set with another store, PullCue names it and exits.
 
 | Variable | Secret | Purpose |
 |---|---|---|
 | `PULLCUE_POSTGRES_PASSWORD` | Yes | The password of the user in `PULLCUE_STORE_URL`. It never goes in the address: PullCue refuses an address that has a password in it |
+| `PULLCUE_POSTGRES_AUTH` | No | How PullCue signs in. `password` is the default. With `google-iam` it signs in to Cloud SQL as a Google service account, with an access token that it gets from Google for each new connection when the last one is about to end. See [IAM login on Cloud SQL](#iam-login-on-cloud-sql) |
+| `PULLCUE_POSTGRES_GOOGLE_CREDENTIALS_FILE` | No | The path of a Google credentials file, for `google-iam` off Google Cloud. The file itself is a secret. Unset, Google's standard discovery is used |
 
 ### Optional
 
@@ -106,7 +108,7 @@ PullCue looks for `settings.env` and `secrets.env` in its configuration director
 - **Order of precedence:** the process environment, then `secrets.env`, then `settings.env`.
 - **Either file may hold any variable.** The split exists so that the two can be handled differently.
 - **An empty value counts as not set.** Variables PullCue does not know are ignored.
-- **Relative paths.** A path in a `_FILE` variable, `PULLCUE_TLS_CERT_FILE`, `PULLCUE_TLS_KEY_FILE` or `PULLCUE_FIRESTORE_CREDENTIALS_FILE` is relative to the configuration directory. A path in `PULLCUE_STORE_URL` is relative to the directory PullCue is started in.
+- **Relative paths.** A path in a `_FILE` variable, `PULLCUE_TLS_CERT_FILE`, `PULLCUE_TLS_KEY_FILE`, `PULLCUE_FIRESTORE_CREDENTIALS_FILE` or `PULLCUE_POSTGRES_GOOGLE_CREDENTIALS_FILE` is relative to the configuration directory. A path in `PULLCUE_STORE_URL` is relative to the directory PullCue is started in.
 
 On Kubernetes there are usually no files, and everything comes from the environment.
 
@@ -118,7 +120,7 @@ PullCue keeps a small amount of data: account links, each person's notification 
 |---|---|---|
 | A built-in file | `file:pullcue.db`, the default | One copy of PullCue only, with a disk that outlives it. On Kubernetes it needs a PersistentVolumeClaim (PVC), which the Helm chart creates. See [Keep the data in the built-in file](datastore-file.md) |
 | Cloud Firestore | `firestore://<project>`, or `firestore://<project>/<database>` for a database with a name of its own | Allows more than one copy of PullCue. Credentials are found the standard Google Cloud way, so on Google Cloud no secret is needed. See [Keep the data in Firestore](datastore-firestore.md) |
-| Postgres 15 or later | `postgres://<user>@<host>:<port>/<database>`. `postgresql://` works too, and the port is 5432 if you leave it out | Allows more than one copy of PullCue. The user's password goes in `PULLCUE_POSTGRES_PASSWORD`. See [The address of a Postgres database](#the-address-of-a-postgres-database) |
+| Postgres 15 or later | `postgres://<user>@<host>:<port>/<database>`. `postgresql://` works too, and the port is 5432 if you leave it out | Allows more than one copy of PullCue. PullCue signs in with a password, or with [IAM login on Cloud SQL](#iam-login-on-cloud-sql). See [The address of a Postgres database](#the-address-of-a-postgres-database) |
 
 ### The address of a Postgres database
 
@@ -131,11 +133,23 @@ Write `%40` for an `@` in the user's name. After a `?`, the address can have the
 | `sslmode` | How the connection is encrypted. `verify-full` encrypts it, and checks the server's certificate and that the certificate has the host's name. `verify-ca` leaves out the check of the name if `sslrootcert` is set, and checks the same as `verify-full` if it is not. `require` checks nothing if `sslrootcert` is not set, and the same as `verify-ca` if it is. `disable` turns encryption off. If you leave `sslmode` out, the connection is encrypted only if the server offers it. PullCue logs a warning when a connection to another machine is not encrypted |
 | `sslrootcert` | The path of the certificate of the CA that signed the server's certificate. If you leave it out, `verify-full` and `verify-ca` accept only a certificate from a CA that the system trusts |
 | `sslcert`, `sslkey` | The paths of a client certificate and its key, for a server that asks for one |
-| `connect_timeout` | How many seconds opening a connection can take, with the sign-in. The default is 15. If the server does not take the connection within 5, PullCue gives up sooner |
+| `connect_timeout` | How many seconds opening a connection can take, with the sign-in. The default is 15. If the server does not take the connection within 5, PullCue gives up sooner. With `google-iam`, getting a token can take as long again |
 | `options` | Settings for the connection, such as `-csearch_path%3Dapps`, which keeps the table in the schema `apps`. Write `%3D` for an `=` and `%20` for a space |
 | `application_name` | The name that Postgres shows for PullCue's connections |
 
 PullCue does not use Postgres's own environment variables, such as `PGHOST` and `PGPASSWORD`, and refuses to open the database while one of them has a value.
+
+### IAM login on Cloud SQL
+
+With `PULLCUE_POSTGRES_AUTH=google-iam`, PullCue signs in to the instance as a Google service account, and needs no password and no proxy.
+
+- **The instance** has the flag `cloudsql.iam_authentication` turned on.
+- **The service account** is a database user of the instance, of the type `cloud_iam_service_account`, and has the role `roles/cloudsql.instanceUser`.
+- **The user in the address** is the service account's email address without `.gserviceaccount.com`, such as `pullcue%40my-project.iam`.
+- **The server's certificate must be checked**, because PullCue sends the server a token that can sign in as the service account. The address needs `sslmode=verify-ca` or `sslmode=verify-full`, and `sslrootcert` with the path of the instance's CA certificate. PullCue refuses an address with which the certificate would not be checked.
+- **The credentials** are those of the machine on Google Cloud. A VM needs the access scope `cloud-platform`. Anywhere else, `PULLCUE_POSTGRES_GOOGLE_CREDENTIALS_FILE` names a credentials file.
+
+For `verify-full`, the host is the instance's `dnsName` as `gcloud sql instances describe` prints it, with the dot at its end.
 
 ### More than one copy
 

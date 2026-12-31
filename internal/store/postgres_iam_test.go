@@ -1,0 +1,511 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package store
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgproto3"
+
+	"github.com/pullcue/pullcue/internal/postgrestest"
+)
+
+// tokenService stands in for Google's token service. It hands out one token
+// until it is given another.
+type tokenService struct {
+	*httptest.Server
+
+	mu      sync.Mutex
+	token   string
+	seconds int
+	scopes  []string
+}
+
+func newTokenService(t *testing.T) *tokenService {
+	t.Helper()
+	s := &tokenService{token: "ya29.first-token", seconds: 3600}
+	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		var claims struct {
+			Scope string `json:"scope"`
+		}
+		if parts := strings.Split(r.FormValue("assertion"), "."); len(parts) == 3 {
+			data, _ := base64.RawURLEncoding.DecodeString(parts[1])
+			_ = json.Unmarshal(data, &claims)
+		}
+		s.scopes = append(s.scopes, claims.Scope)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"access_token":%q,"token_type":"Bearer","expires_in":%d}`, s.token, s.seconds)
+	}))
+	t.Cleanup(s.Close)
+	return s
+}
+
+func (s *tokenService) set(token string, seconds int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.token, s.seconds = token, seconds
+}
+
+func (s *tokenService) requests() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.scopes)
+}
+
+// containerCA writes the CA certificate of the container's server to a file.
+func containerCA(t *testing.T, db *postgrestest.DB) string {
+	t.Helper()
+	var text string
+	if err := db.Conn.QueryRow(context.Background(), "SELECT pg_read_file('/certs/ca.crt')").Scan(&text); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "ca.crt")
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// Each new connection signs in with a token that has more than a minute left,
+// and a connection that is open goes on after the token's end.
+func TestPostgresGoogleIAM(t *testing.T) {
+	noGoogleCredentials(t)
+	db := postgrestest.New(t)
+	role := newRole(t, db)
+	db.Exec(t, "GRANT CREATE ON SCHEMA public TO "+role)
+	service := newTokenService(t)
+	file, keyPEM := serviceAccountFile(t, service.URL)
+	// accept makes the server take a token as the role's password, and no other.
+	accept := func(token string) { db.Exec(t, fmt.Sprintf("ALTER ROLE %s PASSWORD '%s'", role, token)) }
+
+	const first, second, third = "ya29.first-token", "ya29.second-token", "ya29.third-token"
+	accept(first)
+	var log bytes.Buffer
+	p, err := openPostgres(context.Background(), db.URL(role, "sslmode=verify-ca&sslrootcert="+containerCA(t, db)), Options{
+		PostgresGoogleIAM:             true,
+		PostgresGoogleCredentialsFile: file,
+		Log:                           slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug})),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = p.Close() }()
+	backend := func() (pid int) {
+		t.Helper()
+		if _, err := p.Put(context.Background(), Record{Key: "a", Value: json.RawMessage(`1`)}); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.pool.QueryRow(context.Background(), "SELECT pg_backend_pid()").Scan(&pid); err != nil {
+			t.Fatal(err)
+		}
+		return pid
+	}
+	pid := backend()
+
+	// The kept token has an hour left, so a new connection uses it again.
+	service.set(second, 59)
+	p.pool.Reset()
+	next := backend()
+	if next == pid || service.requests() != 1 {
+		t.Errorf("%d token requests for two connections, want 1", service.requests())
+	}
+
+	// The server refuses the kept token, as Cloud SQL does after a token's end.
+	// The open connection is not affected.
+	accept(second)
+	if got := backend(); got != next {
+		t.Error("the open connection was replaced")
+	}
+	p.pool.Reset()
+	_, err = p.Get(context.Background(), "a")
+	if err == nil || !strings.Contains(err.Error(), "is not a database user of the instance") || strings.Contains(err.Error(), first) {
+		t.Errorf("a login with the old token: %v", err)
+	}
+	_ = p.Close()
+
+	// The second token has less than a minute left, so the next connection gets
+	// the third.
+	p, err = openPostgres(context.Background(), db.URL(role, "sslmode=verify-ca&sslrootcert="+containerCA(t, db)), Options{PostgresGoogleIAM: true, PostgresGoogleCredentialsFile: file})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid = backend()
+	service.set(third, 3600)
+	accept(third)
+	if got := backend(); got != pid {
+		t.Error("the open connection was replaced")
+	}
+	p.pool.Reset()
+	if got := backend(); got == pid {
+		t.Error("the connection was not closed")
+	}
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	if want := slices.Repeat([]string{"https://www.googleapis.com/auth/sqlservice.login"}, 3); !slices.Equal(service.scopes, want) {
+		t.Errorf("token requests with the scopes %q, want %q", service.scopes, want)
+	}
+	for _, secret := range []string{first, second, third, strings.Split(keyPEM, "\n")[1]} {
+		if strings.Contains(log.String(), secret) {
+			t.Error("the log shows a token or the key")
+		}
+	}
+}
+
+// With google-iam nothing is sent anywhere unless the driver checks the server's
+// certificate.
+func TestPostgresGoogleIAMCertificateRule(t *testing.T) {
+	noGoogleCredentials(t)
+	ca, _ := newCA(t, time.Now().Add(time.Hour))
+	service := newTokenService(t)
+	file, _ := serviceAccountFile(t, service.URL)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	var connections atomic.Int32
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			connections.Add(1)
+			_ = c.Close()
+		}
+	}()
+	root := "&sslrootcert=" + ca
+	for _, tt := range []struct {
+		params   string
+		accepted bool
+	}{
+		{"", false}, {root, false},
+		{"sslmode=disable", false}, {"sslmode=disable" + root, false},
+		{"sslmode=allow", false}, {"sslmode=allow" + root, false},
+		{"sslmode=prefer", false}, {"sslmode=prefer" + root, false},
+		{"sslmode=require", false}, {"sslmode=require" + root, true},
+		{"sslmode=verify-ca", true}, {"sslmode=verify-ca" + root, true},
+		{"sslmode=verify-full", true}, {"sslmode=verify-full" + root, true},
+		{"sslmode=verify-full&sslrootcert=system", true},
+	} {
+		tokens, conns := service.requests(), connections.Load()
+		_, err := openPostgres(context.Background(), "postgres://u@"+l.Addr().String()+"/db?"+strings.TrimPrefix(tt.params, "&"),
+			Options{PostgresGoogleIAM: true, PostgresGoogleCredentialsFile: file})
+		if err == nil {
+			t.Fatalf("%q: opened", tt.params)
+		}
+		refused := strings.Contains(err.Error(), "set sslmode=verify-ca or sslmode=verify-full in PULLCUE_STORE_URL")
+		asked, connected := service.requests() > tokens, connections.Load() > conns
+		if refused == tt.accepted || asked != tt.accepted || connected != tt.accepted {
+			t.Errorf("%q: token fetched %t, connected %t, want both %t: %v", tt.params, asked, connected, tt.accepted, err)
+		}
+	}
+}
+
+// One attempt that does not check the certificate is enough for a refusal.
+func TestPostgresGoogleIAMFallbacks(t *testing.T) {
+	verified, skipped := &tls.Config{ServerName: "db"}, &tls.Config{InsecureSkipVerify: true}
+	for _, tt := range []struct {
+		first     *tls.Config
+		fallbacks []*tls.Config
+		want      bool
+	}{
+		{verified, nil, true},
+		{verified, []*tls.Config{verified, verified}, true},
+		{verified, []*tls.Config{verified, nil}, false},
+		{verified, []*tls.Config{skipped, verified}, false},
+		{skipped, []*tls.Config{verified}, false},
+		{nil, []*tls.Config{verified}, false},
+	} {
+		c := &pgx.ConnConfig{Config: pgconn.Config{TLSConfig: tt.first}}
+		for _, f := range tt.fallbacks {
+			c.Fallbacks = append(c.Fallbacks, &pgconn.FallbackConfig{TLSConfig: f})
+		}
+		if got := verifiesServer(c); got != tt.want {
+			t.Errorf("%+v: %t, want %t", tt, got, tt.want)
+		}
+	}
+}
+
+// A token that does not come has a reason of its own, which shows nothing of the
+// answer and nothing of the credentials.
+func TestPostgresGoogleTokenFails(t *testing.T) {
+	noGoogleCredentials(t)
+	ca, _ := newCA(t, time.Now().Add(time.Hour))
+	const secret = "hunter2"
+	stop := make(chan struct{})
+	answer := func(status int, body string) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, body)
+		}
+	}
+	for name, tt := range map[string]struct {
+		handler http.HandlerFunc
+		want    string
+	}{
+		"refused":      {answer(400, `{"error":"invalid_grant","error_description":"`+secret+`"}`), "answered 400, invalid_grant: check that the credentials are still valid"},
+		"unknown code": {answer(401, `{"error":"`+secret+`"}`), "answered 401: check"},
+		"error page":   {answer(500, secret), "answered 500: check"},
+		"not JSON":     {answer(200, secret), "cannot be read"},
+		"wrong types":  {answer(200, `{"access_token":["`+secret+`"]}`), "cannot be read"},
+		"no token":     {answer(200, `{"id":"`+secret+`"}`), "no token in it"},
+		"no answer":    {func(http.ResponseWriter, *http.Request) { <-stop }, "did not answer in time"},
+		"hangs up":     {func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }, "ended the connection without an answer"},
+		"not there":    {nil, "cannot be reached: dial tcp 127.0.0.1:"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(tt.handler)
+			defer srv.Close()
+			if tt.handler == nil {
+				srv.Close()
+			}
+			if name == "no answer" {
+				defer close(stop)
+			}
+			file, keyPEM := serviceAccountFile(t, srv.URL)
+			var log bytes.Buffer
+			start := time.Now()
+			_, err := openPostgres(context.Background(), "postgres://u@127.0.0.1:1/db?sslmode=verify-ca&sslrootcert="+ca, Options{
+				PostgresGoogleIAM: true, PostgresGoogleCredentialsFile: file, TokenTimeout: 300 * time.Millisecond,
+				Log: slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug})),
+			})
+			if err == nil || !strings.HasPrefix(err.Error(), "PullCue could not get a Google token to sign in to the Postgres server: ") || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("error %v, want %q in it", err, tt.want)
+			}
+			if took := time.Since(start); took > 5*time.Second {
+				t.Errorf("failed after %s", took)
+			}
+			for _, part := range []string{secret, "assertion", strings.Split(keyPEM, "\n")[1]} {
+				if text := fmt.Sprintf("%+v %s", err, log.String()); strings.Contains(text, part) {
+					t.Errorf("%q is shown in %s", part, text)
+				}
+			}
+		})
+	}
+}
+
+// connect_timeout limits the wait for a token too.
+func TestPostgresGoogleTokenConnectTimeout(t *testing.T) {
+	noGoogleCredentials(t)
+	ca, _ := newCA(t, time.Now().Add(time.Hour))
+	stop := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-stop }))
+	defer srv.Close()
+	defer close(stop)
+	file, _ := serviceAccountFile(t, srv.URL)
+	start := time.Now()
+	_, err := openPostgres(context.Background(), "postgres://u@127.0.0.1:1/db?connect_timeout=1&sslmode=verify-ca&sslrootcert="+ca, Options{PostgresGoogleIAM: true, PostgresGoogleCredentialsFile: file})
+	if took := time.Since(start); err == nil || !strings.Contains(err.Error(), "no answer came in time") || took > 4*time.Second {
+		t.Errorf("after %s: %v", took, err)
+	}
+}
+
+// A credentials file that cannot be used is refused before anything is sent, and
+// nothing of it is shown.
+func TestPostgresGoogleCredentialsFileRefused(t *testing.T) {
+	noGoogleCredentials(t)
+	ca, _ := newCA(t, time.Now().Add(time.Hour))
+	for name, contents := range map[string]string{
+		"missing":         "",
+		"not JSON":        "hunter2",
+		"unknown type":    `{"type":"hunter2"}`,
+		"type a number":   `{"type":7272727}`,
+		"key a number":    `{"type":"service_account","private_key":7272727}`,
+		"key an object":   `{"type":"service_account","private_key":{"hunter2":"hunter2"}}`,
+		"key a list":      `{"type":"service_account","private_key":["hunter2"]}`,
+		"key no PEM":      `{"type":"service_account","private_key":"hunter2","token_uri":"http://127.0.0.1:1"}`,
+		"secret a number": `{"type":"authorized_user","client_secret":7272727,"refresh_token":"hunter2"}`,
+		"bad source":      `{"type":"external_account","audience":"hunter2","credential_source":{"file":7272727}}`,
+	} {
+		path := filepath.Join(t.TempDir(), "credentials.json")
+		if contents != "" {
+			if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, err := openPostgres(context.Background(), "postgres://u@127.0.0.1:1/db?sslmode=verify-ca&sslrootcert="+ca, Options{PostgresGoogleIAM: true, PostgresGoogleCredentialsFile: path})
+		if err == nil {
+			t.Errorf("%s: opened", name)
+			continue
+		}
+		text := fmt.Sprintf("%+v", err)
+		if name != "key no PEM" && (!strings.Contains(text, path) || !strings.Contains(text, "PULLCUE_POSTGRES_GOOGLE_CREDENTIALS_FILE")) {
+			t.Errorf("%s: %s, want the file and the variable named", name, text)
+		}
+		if strings.Contains(text, "hunter2") || strings.Contains(text, "7272727") {
+			t.Errorf("%s: the contents of the file are shown: %s", name, text)
+		}
+	}
+}
+
+// Without a credentials file the token comes from Google's standard discovery:
+// here from a file that GOOGLE_APPLICATION_CREDENTIALS names, and from a stand-in
+// for the metadata server of a machine on Google Cloud.
+func TestPostgresGoogleDiscovery(t *testing.T) {
+	noGoogleCredentials(t)
+	t.Setenv("HOME", t.TempDir())
+	open := func() string {
+		_, err := openPostgres(context.Background(), "postgres://u@127.0.0.1:1/db?sslmode=verify-full", Options{PostgresGoogleIAM: true})
+		if err == nil {
+			t.Fatal("opened")
+		}
+		return err.Error()
+	}
+	const got = "the Postgres server 127.0.0.1:1 cannot be reached"
+
+	if msg := open(); !strings.Contains(msg, "the file that GOOGLE_APPLICATION_CREDENTIALS names cannot be read") {
+		t.Errorf("with a missing file: %s", msg)
+	}
+	service := newTokenService(t)
+	file, _ := serviceAccountFile(t, service.URL)
+	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", file)
+	if msg := open(); !strings.Contains(msg, got) || service.requests() != 1 {
+		t.Errorf("with a file: %d token requests, %s", service.requests(), msg)
+	}
+
+	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "")
+	status := http.StatusOK
+	var asked []string
+	metadata := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/token") {
+			asked = append(asked, r.URL.Query().Get("scopes"))
+		}
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, `{"access_token":"ya29.hunter2","token_type":"Bearer","expires_in":3600}`)
+	}))
+	defer metadata.Close()
+	t.Setenv("GCE_METADATA_HOST", strings.TrimPrefix(metadata.URL, "http://"))
+	for code, want := range map[int]string{
+		http.StatusOK:        got,
+		http.StatusNotFound:  "the metadata server of the machine has no service account for PullCue",
+		http.StatusForbidden: "the metadata server of the machine answered 403",
+	} {
+		status = code
+		if msg := open(); !strings.Contains(msg, want) || strings.Contains(msg, "hunter2") {
+			t.Errorf("with a metadata server that answers %d: %s", code, msg)
+		}
+	}
+	if len(asked) != 3 || asked[0] != postgresTokenScope {
+		t.Errorf("the metadata server was asked for tokens of %q", asked)
+	}
+}
+
+// refusingServer stands in for a Postgres server that asks for the password over
+// an encrypted connection, as Cloud SQL does, and refuses it. It gives its
+// address and the passwords that it is sent.
+func refusingServer(t *testing.T, cert, key, code, message string) (string, <-chan string) {
+	t.Helper()
+	pair, err := tls.LoadX509KeyPair(cert, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	passwords := make(chan string, 10)
+	serve := func(c net.Conn) {
+		defer func() { _ = c.Close() }()
+		// The first message asks for encryption, and has 8 bytes.
+		if _, err := io.ReadFull(c, make([]byte, 8)); err != nil {
+			return
+		}
+		_, _ = c.Write([]byte("S"))
+		encrypted := tls.Server(c, &tls.Config{Certificates: []tls.Certificate{pair}})
+		b := pgproto3.NewBackend(encrypted, encrypted)
+		if _, err := b.ReceiveStartupMessage(); err != nil {
+			return
+		}
+		b.Send(&pgproto3.AuthenticationCleartextPassword{})
+		if b.Flush() != nil || b.SetAuthType(pgproto3.AuthTypeCleartextPassword) != nil {
+			return
+		}
+		m, err := b.Receive()
+		if err != nil {
+			return
+		}
+		if password, ok := m.(*pgproto3.PasswordMessage); ok {
+			passwords <- password.Password
+		}
+		b.Send(&pgproto3.ErrorResponse{Severity: "FATAL", Code: code, Message: message})
+		_ = b.Flush()
+	}
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go serve(c)
+		}
+	}()
+	return l.Addr().String(), passwords
+}
+
+// Cloud SQL has two answers to a login that it refuses, and each has a reason.
+// A login with a password keeps the reasons that it has on any server.
+func TestPostgresLoginRefused(t *testing.T) {
+	noGoogleCredentials(t)
+	cert, key := newCA(t, time.Now().Add(time.Hour))
+	service := newTokenService(t)
+	file, _ := serviceAccountFile(t, service.URL)
+	const (
+		user     = "pullcue@p.iam"
+		password = `password authentication failed for user "` + user + `"`
+		iam      = `Cloud SQL IAM service account authentication failed for user "` + user + `"`
+		rule     = `pg_hba.conf rejects connection for host "10.0.0.1", user "` + user + `", database "db", no encryption`
+	)
+	google := Options{PostgresGoogleIAM: true, PostgresGoogleCredentialsFile: file}
+	plain := Options{PostgresPassword: "hunter2"}
+	for _, tt := range []struct {
+		opts          Options
+		sent          string
+		code, message string
+		want          string
+	}{
+		{google, "ya29.first-token", "28P01", password, "refused the login of " + user + ", because the service account is not a database user of the instance"},
+		{google, "ya29.first-token", "28000", iam, "check that the service account has the role roles/cloudsql.instanceUser, that the instance has the flag cloudsql.iam_authentication turned on, and, if PullCue runs on a VM, that the access scopes of the machine include cloud-platform"},
+		{google, "ya29.first-token", "28000", rule, "the user " + user + " may not sign in to the database db"},
+		{plain, "hunter2", "28P01", password, "refused the password of the user " + user + ": check PULLCUE_POSTGRES_PASSWORD"},
+		{plain, "hunter2", "28000", iam, "the user " + user + " may not sign in to the database db"},
+	} {
+		addr, passwords := refusingServer(t, cert, key, tt.code, tt.message)
+		_, err := openPostgres(context.Background(), "postgres://pullcue%40p.iam@"+addr+"/db?sslmode=verify-ca&sslrootcert="+cert, tt.opts)
+		if err == nil || !strings.Contains(err.Error(), tt.want) || !strings.Contains(err.Error(), tt.message) {
+			t.Errorf("%s with google-iam %t: %v, want %q", tt.code, tt.opts.PostgresGoogleIAM, err, tt.want)
+			continue
+		}
+		if strings.Contains(err.Error(), tt.sent) {
+			t.Errorf("the error shows the password: %v", err)
+		}
+		if got := <-passwords; got != tt.sent {
+			t.Errorf("%s: signed in with %q, want %q", tt.code, got, tt.sent)
+		}
+	}
+}

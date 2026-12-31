@@ -598,16 +598,6 @@ const firestoreScope = "https://www.googleapis.com/auth/datastore"
 // file. It is named here only in messages: the path arrives in Options.
 const credentialsVariable = "PULLCUE_FIRESTORE_CREDENTIALS_FILE"
 
-// credentialTypes are the kinds of Google credentials file PullCue accepts:
-// a service account key, a user's credentials from gcloud, workload
-// identity federation, and service account impersonation.
-var credentialTypes = []google.CredentialsType{
-	google.ServiceAccount,
-	google.AuthorizedUser,
-	google.ExternalAccount,
-	google.ImpersonatedServiceAccount,
-}
-
 // openFirestore opens the Firestore database a firestore:// URL names, and
 // checks that it can write and delete a document there.
 func openFirestore(ctx context.Context, storeURL string, opts Options) (*Firestore, error) {
@@ -648,9 +638,11 @@ func firestoreClient(ctx context.Context, opts Options) (*fsClient, error) {
 	ctx = context.WithValue(context.WithoutCancel(ctx), oauth2.HTTPClient, hc)
 	var creds *google.Credentials
 	if path := opts.GoogleCredentialsFile; path != "" {
-		var err error
-		creds, err = credentialsFromFile(ctx, path)
+		file, err := readGoogleCredentials(path, credentialsVariable)
 		if err != nil {
+			return nil, err
+		}
+		if creds, err = file.credentials(ctx, firestoreScope); err != nil {
 			return nil, err
 		}
 	} else {
@@ -664,30 +656,6 @@ func firestoreClient(ctx context.Context, opts Options) (*fsClient, error) {
 		http: &http.Client{Transport: &oauth2.Transport{Source: creds.TokenSource, Base: hc.Transport}},
 		base: firestoreBase,
 	}, nil
-}
-
-// credentialsFromFile reads a Google credentials file. Its errors name the
-// file and show none of its contents.
-func credentialsFromFile(ctx context.Context, path string) (*google.Credentials, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("reading the Google credentials file named by %s: %w", credentialsVariable, err)
-	}
-	var head struct {
-		Type string `json:"type"`
-	}
-	if !json.Valid(data) || json.Unmarshal(data, &head) != nil {
-		return nil, fmt.Errorf("the Google credentials file %s, named by %s, is not JSON", path, credentialsVariable)
-	}
-	t := google.CredentialsType(head.Type)
-	if !slices.Contains(credentialTypes, t) {
-		return nil, fmt.Errorf("the Google credentials file %s, named by %s, is not of a type PullCue accepts: %v", path, credentialsVariable, credentialTypes)
-	}
-	creds, err := google.CredentialsFromJSONWithType(ctx, data, t, firestoreScope)
-	if err != nil {
-		return nil, fmt.Errorf("the Google credentials file %s, named by %s, cannot be used: %w", path, credentialsVariable, err)
-	}
-	return creds, nil
 }
 
 // checkDocument is the document the startup check writes and deletes. It is

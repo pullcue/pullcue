@@ -5,6 +5,7 @@ package app
 
 import (
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/pullcue/pullcue/internal/config"
@@ -21,5 +22,20 @@ func TestPostgresPassword(t *testing.T) {
 	}
 	if err := st.Close(); err != nil {
 		t.Error(err)
+	}
+}
+
+// The store is told to sign in with a Google token, and with which credentials.
+func TestPostgresGoogleIAMOptions(t *testing.T) {
+	const url = "postgres://pullcue@127.0.0.1:1/pullcue"
+	for storeURL, want := range map[string]string{
+		url:                          "with PULLCUE_POSTGRES_AUTH=google-iam",
+		url + "?sslmode=verify-full": "/missing/credentials.json",
+	} {
+		cfg := config.Config{StoreURL: storeURL, Postgres: config.Postgres{GoogleIAM: true, GoogleCredentialsFile: "/missing/credentials.json"}}
+		_, err := openStore(t.Context(), cfg, storeOptions(cfg, slog.New(slog.DiscardHandler)))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: error %v, want %q in it", storeURL, err, want)
+		}
 	}
 }

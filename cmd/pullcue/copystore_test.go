@@ -101,6 +101,24 @@ func TestCopyStoreToPostgres(t *testing.T) {
 	}
 }
 
+// The command signs in to Postgres with a Google token if the configuration says
+// so, whatever the store URL names.
+func TestCopyStorePostgresGoogleIAM(t *testing.T) {
+	dir := t.TempDir()
+	env := []string{"PULLCUE_STORE_URL=file:pullcue.db", "PULLCUE_POSTGRES_AUTH=google-iam", "PULLCUE_POSTGRES_GOOGLE_CREDENTIALS_FILE=missing.json"}
+	const url = "postgres://pullcue@127.0.0.1:1/pullcue"
+	for to, want := range map[string]string{
+		url:                          "with PULLCUE_POSTGRES_AUTH=google-iam",
+		url + "?sslmode=verify-full": filepath.Join(dir, "missing.json"),
+	} {
+		args := []string{"--from", "file:" + filepath.Join(dir, "a.db"), "--to", to, "--config-dir", dir}
+		var out, errOut bytes.Buffer
+		if code := copyStore(context.Background(), args, env, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), want) {
+			t.Errorf("%s: exit %d: %s, want %q in it", to, code, errOut.String(), want)
+		}
+	}
+}
+
 // A store that a later version of PullCue has converted is copied neither from
 // nor to, and nor is one from an earlier build.
 func TestCopyStoreOfAnotherFormat(t *testing.T) {
