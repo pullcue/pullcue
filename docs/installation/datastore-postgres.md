@@ -532,7 +532,7 @@ To check that PullCue works, [read its log](verify.md#2-read-the-log), which has
 
 Until step 6, all your data is still in `pullcue.db`, so you can return to the file at any time. Do not delete the file or its volume, because it can be the only complete copy of your data.
 
-1. Remove `PULLCUE_STORE_URL` and every variable that starts with `PULLCUE_POSTGRES_`, because PullCue does not start with one of those when its data is in the file. If a secret manager holds the password, remove it there first. On Kubernetes, take `pullcue-postgres` out of `secretNames` too.
+1. Remove `PULLCUE_STORE_URL` and every variable that starts with `PULLCUE_POSTGRES_`, because PullCue does not start with one of those when its data is in the file. If a secret manager holds the password, remove it there first, and on Kubernetes wait until it is gone from the Secret that PullCue reads. On Kubernetes, take `pullcue-postgres` out of `secretNames` too.
 2. Remove the setup token from where you set it in step 3, and restart PullCue:
 
    <!-- tabs -->
