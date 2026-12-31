@@ -137,10 +137,11 @@ func idRange(prefix string) (start, end string) {
 func parseFirestoreURL(storeURL string) (project, database string, err error) {
 	rest, ok := strings.CutPrefix(storeURL, schemeFirestore)
 	if !ok {
-		return "", "", fmt.Errorf("the store URL %q is not a Firestore URL", storeURL)
+		return "", "", errors.New("the store URL is not a Firestore URL")
 	}
 	bad := func() (string, string, error) {
-		return "", "", fmt.Errorf("the store URL %q is not of the form firestore://<project> or firestore://<project>/<database>", storeURL)
+		// The URL is not shown, because it can hold a password by mistake.
+		return "", "", errors.New("the store URL is not of the form firestore://<project> or firestore://<project>/<database>")
 	}
 	project, database, hasDB := strings.Cut(rest, "/")
 	if !validResourceName(project) {

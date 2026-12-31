@@ -36,7 +36,7 @@ PullCue uses its data store in setup mode too, so that a restart does not lose w
 
 PullCue forgets all of it 30 days after the last change. It plays no part once PullCue has the secrets and has left setup mode. If the store is in memory, or its file is not on a lasting volume, a restart loses it.
 
-## Changing to the other store
+## Changing to another store
 
 The choice is not final. **On a new install** there is no data to copy, so change the store before you create the GitHub App and the Slack App. [Keep the data in Firestore](datastore-firestore.md#the-steps) says which steps you need.
 

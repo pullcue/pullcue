@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Package httpclient makes the HTTP clients that call GitHub, Slack and
-// Firestore.
+// Google.
 package httpclient
 
 import (

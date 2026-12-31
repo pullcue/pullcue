@@ -69,6 +69,44 @@ func TestCopyStoreFileToFile(t *testing.T) {
 	}
 }
 
+// A message names a store in words, and never shows a password that somebody typed
+// into an address.
+func TestCopyStoreNames(t *testing.T) {
+	dir := t.TempDir()
+	good := "file:" + filepath.Join(dir, "a.db")
+	const refused = "postgres://pullcue@127.0.0.1:1/pullcue?sslmode=disable"
+	for _, tt := range []struct {
+		args []string
+		code int
+		want string
+	}{
+		{[]string{"--from", good, "--to", refused}, 1, "opening the database pullcue on the Postgres server 127.0.0.1:1, as pullcue: "},
+		{[]string{"--from", refused, "--to", good}, 1, "opening the database pullcue on the Postgres server 127.0.0.1:1, as pullcue: "},
+		{[]string{"--from", good, "--to", "postgres://pullcue:hunter2@db.example.com/pullcue"}, 1, "opening the store that --to names: the store URL has a password in it"},
+		{[]string{"--from", "postgres://pullcue:hunter2@db.example.com/pullcue", "--to", good}, 1, "opening the store that --from names: the store URL has a password in it"},
+		{[]string{"--from", good, "--to", "postgres://pullcue@db.example.com/pullcue?password=hunter2"}, 1, "opening the store that --to names: the store URL has a password in it"},
+		{[]string{"--from", good, "--to", "postgres://pullcue:hunt/er2@db.example.com/pullcue"}, 1, "opening the store that --to names: "},
+		{[]string{"--from", good, "--to", "postgres:pullcue:hunter2@db.example.com/pullcue"}, 1, "opening the store that --to names: "},
+		{[]string{"--from", good, "--to", "mysql://pullcue:hunter2@db.example.com/pullcue"}, 1, "opening the store that --to names: "},
+		{[]string{"--from", good, "--to", "firestore://pullcue:hunter2@db.example.com/pullcue"}, 1, "opening the store that --to names: "},
+		{[]string{"--from", good, "postgres://pullcue:hunter2@db.example.com/pullcue"}, 2, "there is an argument that belongs to no option"},
+		{[]string{"--from", good, "--too=postgres://pullcue:hunter2@db.example.com/pullcue"}, 2, "not defined: -too"},
+		{[]string{"--from", "postgres://pullcue:hunter2@db.example.com/pullcue"}, 2, "are both required"},
+	} {
+		var out, errOut bytes.Buffer
+		code := copyStore(context.Background(), append(tt.args, "--config-dir", dir), nil, &out, &errOut)
+		text := out.String() + errOut.String()
+		if code != tt.code || !strings.Contains(text, tt.want) {
+			t.Errorf("%q: exit %d, want %d: %s", tt.args, code, tt.code, text)
+		}
+		for _, part := range []string{"hunt", "er2"} {
+			if strings.Contains(text, part) {
+				t.Errorf("%q: a part of the password is shown: %s", tt.args, text)
+			}
+		}
+	}
+}
+
 // The credentials file is used for the copy even though PULLCUE_STORE_URL
 // still names the file, as it does before a move to Firestore.
 func TestCopyStoreCredentialsWithFileURL(t *testing.T) {

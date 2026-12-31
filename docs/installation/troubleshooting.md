@@ -132,7 +132,7 @@ These are about creating the Slack App [from the setup page](slack-app.md#from-t
 
 ### Opening the setup page again
 
-A PullCue that is already working can go back into setup mode, for example to create a new GitHub App or Slack App, or to [change its data store](datastore.md#changing-to-the-other-store). Add a new setup token beside the secrets PullCue has, and restart it. Run one copy only.
+A PullCue that is already working can go back into setup mode, for example to create a new GitHub App or Slack App, or to [change its data store](datastore.md#changing-to-another-store). Add a new setup token beside the secrets PullCue has, and restart it. Run one copy only.
 
 **Add the token. Do not repeat the command from the deploy page,** which writes `secrets.env` from nothing and would delete the credentials in it.
 

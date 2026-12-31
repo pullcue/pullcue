@@ -39,7 +39,7 @@ func TestStoreSection(t *testing.T) {
 	lost := errors.New("opening the store: the disk is gone.")
 	const (
 		volume = "The file has to be on a disk that is kept when PullCue is restarted or upgraded. On Kubernetes or in a container, that means a persistent volume."
-		change = `<a href="https://pullcue.dev/docs/installation/datastore/#changing-to-the-other-store" target="_blank" rel="noopener">Change data store</a>`
+		change = `<a href="https://pullcue.dev/docs/installation/datastore/#changing-to-another-store" target="_blank" rel="noopener">Change data store</a>`
 	)
 	tests := []struct {
 		name  string
@@ -55,6 +55,9 @@ func TestStoreSection(t *testing.T) {
 			[]string{"can write to it", "volume"}},
 		{"Firestore", Store{Name: "the database (default) of the Google Cloud project example", Open: opens},
 			[]string{"PullCue opened its data store, the database (default) of the Google Cloud project example, and can write to it."},
+			[]string{"volume"}},
+		{"Postgres", Store{Name: "the database pullcue on the Postgres server db.example.com, as pullcue", Open: opens},
+			[]string{"PullCue opened its data store, the database pullcue on the Postgres server db.example.com, as pullcue, and can write to it."},
 			[]string{"volume"}},
 		{"not open", Store{Name: testFile, InFile: true, Open: func(context.Context) (Progress, error) { return nil, lost }, Err: lost},
 			[]string{`<p class="state wrong">Cannot be opened</p>`,

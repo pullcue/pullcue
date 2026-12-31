@@ -71,7 +71,7 @@ type storeSection struct {
 	Reason string
 	// Fix leads to the install guide's page on what to do about it.
 	Fix link
-	// Change leads to the one on moving to the other store.
+	// Change leads to the one on changing to another store.
 	Change link
 }
 

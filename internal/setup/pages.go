@@ -115,7 +115,7 @@ var (
 	byHandGuide     = link{URL: guide + "github-app-manual/", Text: "How an enterprise registers the GitHub App", Away: true}
 	troubleshooting = link{URL: guide + "troubleshooting/", Text: "Troubleshooting", Away: true}
 	howToFixStore   = link{URL: guide + "troubleshooting/", Text: "How to fix the data store", Away: true}
-	changeStore     = link{URL: guide + "datastore/#changing-to-the-other-store", Text: "Change data store", Away: true}
+	changeStore     = link{URL: guide + "datastore/#changing-to-another-store", Text: "Change data store", Away: true}
 	slackGrid       = link{URL: guide + "slack-app/#enterprise-grid", Text: "How that works", Away: true}
 	guideLinks      = []link{installGuide, howToStore, howToLeave, byHandGuide, troubleshooting, howToFixStore, changeStore, slackGrid}
 )

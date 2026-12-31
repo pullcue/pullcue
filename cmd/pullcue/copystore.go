@@ -18,20 +18,22 @@ import (
 
 const copyStoreUsage = `usage: pullcue copy-store --from <store URL> --to <store URL> [--config-dir <dir>]
 
-Copies every record from one store to another. Run it while PullCue is
-in setup mode on Firestore, or while PullCue is stopped. In setup mode on
-Firestore PullCue sends nothing and does not use the file, so it can keep
-running during a copy in either direction.
+Copies every record from one store to another. Run it while PullCue is in
+setup mode on Firestore or Postgres, or while PullCue is stopped. In setup
+mode on either of them PullCue sends nothing and does not use the file, so it
+can keep running during a copy in either direction.
 
 Nothing in the destination is overwritten. A record that is already there
 with the same value and expiry is left as it is, and one with another value
 or expiry stops the copy. To check a copy, run the same command again: it
 then copies 0 records.
 
-The default file store is written out in full, as file:pullcue.db.
+The default file store is written out in full, as file:pullcue.db. Put a
+Postgres address in single quotes, because the shell reads ? and & in its own
+way. The password goes in PULLCUE_POSTGRES_PASSWORD and not in the address.
 
-The whole move, step by step:
-https://pullcue.dev/docs/installation/datastore-firestore/`
+How to change to another store, step by step:
+https://pullcue.dev/docs/installation/datastore/#changing-to-another-store`
 
 // copyStore runs "pullcue copy-store" with its arguments and returns the
 // exit code: 0 when the copy is done, 1 when it failed, and 2 for a usage
@@ -54,9 +56,10 @@ func copyStore(ctx context.Context, args, environ []string, stdout, stderr io.Wr
 	}
 	switch {
 	case fs.NArg() > 0:
-		return usage(fmt.Sprintf("unexpected argument %q", fs.Arg(0)))
+		// The argument is not shown, because it can be an address with a password.
+		return usage("there is an argument that belongs to no option")
 	case *from == "" || *to == "":
-		return usage("--from and --to are both required, each a store URL such as file:pullcue.db or firestore://<project>")
+		return usage("--from and --to are both required, each a store URL such as file:pullcue.db, firestore://<project> or postgres://<user>@<host>/<database>")
 	case *from == *to:
 		return usage("--from and --to name the same store")
 	}
@@ -79,19 +82,19 @@ func copyStore(ctx context.Context, args, environ []string, stdout, stderr io.Wr
 	}
 	src, err := store.Open(ctx, *from, opts)
 	if err != nil {
-		return fail(fmt.Errorf("opening %s: %w", *from, err))
+		return fail(fmt.Errorf("opening %s: %w", storeName(*from, "--from"), err))
 	}
 	defer func() { _ = src.Close() }()
 	dst, err := store.Open(ctx, *to, opts)
 	if err != nil {
-		return fail(fmt.Errorf("opening %s: %w", *to, err))
+		return fail(fmt.Errorf("opening %s: %w", storeName(*to, "--to"), err))
 	}
 	for _, s := range []struct {
-		url string
+		name string
 		store.Store
-	}{{*from, src}, {*to, dst}} {
+	}{{storeName(*from, "--from"), src}, {storeName(*to, "--to"), dst}} {
 		if err := records.New(s).CheckFormat(ctx); err != nil {
-			return fail(errors.Join(fmt.Errorf("%s: %w", s.url, err), dst.Close()))
+			return fail(errors.Join(fmt.Errorf("%s: %w", s.name, err), dst.Close()))
 		}
 	}
 	copied, present, err := store.Copy(ctx, src, dst)
@@ -101,4 +104,13 @@ func copyStore(ctx context.Context, args, environ []string, stdout, stderr io.Wr
 		return fail(err)
 	}
 	return 0
+}
+
+// storeName names the store of an option in a message. It never repeats the URL
+// as it was typed, because a mistyped one can have a password in it.
+func storeName(url, option string) string {
+	if name, _ := store.Describe(url); name != "" {
+		return name
+	}
+	return "the store that " + option + " names"
 }
