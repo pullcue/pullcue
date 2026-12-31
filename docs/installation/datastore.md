@@ -41,7 +41,7 @@ PullCue forgets all of it 30 days after the last change. It plays no part once P
 
 The choice is not final. **On a new install** there is no data to copy, so change the store before you create the GitHub App and the Slack App. The pages for [Firestore](datastore-firestore.md#the-steps) and [Postgres](datastore-postgres.md#the-steps) say which steps you need.
 
-**If PullCue is already working,** put PullCue back in setup mode with the new store, and check on the setup page that the store works. Then copy the data with `pullcue copy-store`, and remove the setup token. PullCue sends no notifications until the token is removed. [Keep the data in Firestore](datastore-firestore.md) and [Keep the data in Postgres](datastore-postgres.md) have the steps, from the built-in file and back to it. On Kubernetes, keep the volume until the copy has been checked, because turning it off deletes `pullcue.db`.
+**If PullCue is already working,** put PullCue back in setup mode with the new store, and check on the setup page that the store works. Then copy the data with `pullcue copy-store`, and remove the setup token. PullCue sends no notifications until the token is removed. [Keep the data in Firestore](datastore-firestore.md) and [Keep the data in Postgres](datastore-postgres.md) have the steps, from the built-in file and back to it. To go from one of the two databases to the other, move back to the file first. On Kubernetes, keep the volume until the copy has been checked, because turning it off deletes `pullcue.db`.
 
 ## How the store is named
 

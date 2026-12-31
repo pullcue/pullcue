@@ -60,7 +60,7 @@ persistence:
   enabled: false
 ```
 
-**For Postgres,** follow steps 1 to 3 of [Keep the data in Postgres](datastore-postgres.md). Its step 3 puts the address and the sign-in in `values.yaml`. Then turn the volume off there:
+**For Postgres,** follow steps 1 to 3 of [Keep the data in Postgres](datastore-postgres.md). Its step 3 puts the address and the sign-in in `values.yaml`. If a secret manager holds the password, add it there now, because no PullCue is running yet. Then turn the volume off there:
 
 ```yaml
 persistence:

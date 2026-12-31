@@ -15,9 +15,9 @@ Most installs do not need Postgres, and [Choose a data store](datastore.md) says
 
 **If PullCue is already working,** follow all six. Step 5 copies its data, so that nobody has to link their account or add a channel notification again, and step 6 starts PullCue on the copy.
 
-PullCue is out of action from step 4 until step 6 is done. It sends no notifications in that time, and `/pullcue` does not answer. When it starts work again, it asks GitHub what changed and sends the notifications that are still due. Anything that happened more than 30 minutes earlier [comes in one list](maintenance.md#stopping-and-restarting), so do steps 4 to 6 in one sitting, to keep the stop short. Notifications that were still waiting to be sent are copied with the rest of the data, and are dropped once they have waited 24 hours. IAM login on a Compute Engine VM can also stop PullCue for a minute or two in step 1.
+PullCue is out of action from step 4 until step 6 is done, or from step 3 if it restarts during that step. It sends no notifications in that time, and `/pullcue` does not answer. When it starts work again, it asks GitHub what changed and sends the notifications that are still due. Anything that happened more than 30 minutes earlier [comes in one list](maintenance.md#stopping-and-restarting), so do steps 3 to 6 in one sitting, to keep the stop short. Notifications that were still waiting to be sent are copied with the rest of the data, and are dropped once they have waited 24 hours. IAM login on a Compute Engine VM can also stop PullCue for a minute or two in step 1.
 
-**If the data is in Firestore,** follow all six too, with the Firestore address after `--from` in step 5. When you change `PULLCUE_STORE_URL` in step 3, remove `PULLCUE_FIRESTORE_CREDENTIALS_FILE` if it is set, because PullCue does not start with it on Postgres. In step 5, set it again for the `copy-store` command alone.
+**If your data is in Firestore,** first [move it back to the built-in file](datastore-firestore.md#moving-back-to-the-built-in-file), and then follow this page.
 
 **If you are installing PullCue,** there is no data to move, so steps 1 to 4 are enough. Do them straight after you deploy PullCue, before you create the GitHub App and the Slack App, because the setup page keeps its record of the two in the data store, and a record made in the file is not in Postgres. On Kubernetes, start from [If you chose Firestore or Postgres](kubernetes.md#if-you-chose-firestore-or-postgres) instead, which sets Postgres up before the chart is installed.
 
@@ -222,7 +222,7 @@ postgres://pullcue@db.example.com:5432/pullcue?sslmode=verify-full&sslrootcert=/
 
 [The address of a Postgres database](configuration.md#the-address-of-a-postgres-database) has the other parameters. For a Cloud SQL instance, the [next section](#with-iam-login-on-cloud-sql) shows how to get the host and the certificate.
 
-The password goes in `PULLCUE_POSTGRES_PASSWORD`, which is a secret. If a secret manager holds PullCue's secrets, leave out the part about it below, and add it there after you have set the address. PullCue does not start if it has the password and no Postgres address.
+The password goes in `PULLCUE_POSTGRES_PASSWORD`, which is a secret. If a secret manager holds PullCue's secrets, leave out the part about it below, and add it there after you have set the address. PullCue does not start if it has the password and no Postgres address. On Kubernetes, that means after the `helm upgrade` in step 4, because some secret managers restart PullCue as soon as a secret changes.
 
 <!-- tabs -->
 - **Package.** Copy the certificate into `/etc/pullcue` and add the address to `settings.env`:
@@ -285,11 +285,11 @@ The password goes in `PULLCUE_POSTGRES_PASSWORD`, which is a secret. If a secret
 
 PullCue connects to the instance on port 5432, with no proxy in between. It asks Google for a token that lasts about an hour, and signs in with it.
 
-**Get the instance's host and certificate.** This command shows the instance's addresses, its DNS name and the kind of CA that signed its certificate:
+**Get the instance's host and certificate.** This command shows the instance's addresses, its DNS names and the kind of CA that signed its certificate:
 
 ```sh
 gcloud sql instances describe my-instance \
-  --format='yaml(ipAddresses,dnsName,settings.ipConfiguration.serverCaMode)'
+  --format='yaml(ipAddresses,dnsName,dnsNames,settings.ipConfiguration.serverCaMode)'
 ```
 
 This one saves the CA's certificate, which is not secret:
@@ -316,7 +316,7 @@ postgres://pullcue%40my-project.iam@10.20.0.5/pullcue?sslmode=verify-ca&sslrootc
 postgres://pullcue%40my-project.iam@1a23b4cd5e67.1a2b345c6d27.europe-west2.sql.goog./pullcue?sslmode=verify-full&sslrootcert=/etc/pullcue/postgres-ca.pem
 ```
 
-Copy the DNS name as `gcloud` prints it. Cloud SQL writes the name in the certificate with the dot at its end, and the two have to be the same. PullCue also has to be able to look the name up. If there is no DNS record for it, [add one](https://cloud.google.com/sql/docs/postgres/configure-ssl-instance#enable-server-id-verify) that leads to the instance.
+Copy the DNS name as `gcloud` prints it. If `dnsNames` lists several, take the one with the `dnsScope` `INSTANCE` and the `connectionType` that fits how you reach the instance. Cloud SQL writes the name in the certificate with the dot at its end, and the two have to be the same. PullCue also has to be able to look the name up. If there is no DNS record for it, [add one](https://cloud.google.com/sql/docs/postgres/configure-ssl-instance#enable-server-id-verify) that leads to the instance.
 
 **Give PullCue the address and the certificate:**
 
@@ -395,11 +395,19 @@ In setup mode PullCue sends nothing, and its setup page says whether it can use 
 - **Package.** Run `sudo systemctl restart pullcue`.
 - **Tarball.** Stop PullCue and start it again.
 - **Container.** [Re-create the container](container.md#changing-the-configuration-later), because Docker reads `settings.env` and `secrets.env` only when it creates a container. Keep the `-v` option for `/data`, since that volume holds your existing data. If you have a certificate from step 3, add the option `-v "$PWD/postgres-ca.pem:/etc/pullcue/postgres-ca.pem:ro"`, which gives the container the file.
-- **Kubernetes.** If you are moving from the built-in file, leave `persistence.enabled` as it is in `values.yaml`. It keeps the volume that holds your existing data. Then apply the values, which restarts PullCue:
+- **Kubernetes.** If you are moving from the built-in file, leave `persistence.enabled` as it is in `values.yaml`. It keeps the volume that holds your existing data. Then apply the values:
 
   ```sh
   helm upgrade pullcue oci://ghcr.io/pullcue/charts/pullcue \
     --namespace pullcue --values values.yaml
+  ```
+
+  **If a secret manager holds the password,** add it there now, and wait until it is in the Secret that PullCue reads.
+
+  Then restart PullCue. The upgrade does not do so if Argo CD or Flux has applied the values already, and a running pod does not see a change to a Secret:
+
+  ```sh
+  kubectl -n pullcue rollout restart deployment/pullcue
   ```
 
 <!-- /tabs -->
@@ -507,12 +515,13 @@ Remove the token from where you set it in step 3. If that was a secret manager, 
 
   If you added `pullcue-setup` to `secretNames` in step 3, take it out again.
 
-  Then delete the setup token and apply the values, which restarts PullCue:
+  Then delete the setup token, apply the values and restart PullCue. As in step 4, the upgrade alone may not restart it:
 
   ```sh
   kubectl -n pullcue delete secret pullcue-setup
   helm upgrade pullcue oci://ghcr.io/pullcue/charts/pullcue \
     --namespace pullcue --values values.yaml
+  kubectl -n pullcue rollout restart deployment/pullcue
   ```
 
 <!-- /tabs -->
@@ -523,11 +532,26 @@ To check that PullCue works, [read its log](verify.md#2-read-the-log), which has
 
 Until step 6, all your data is still in `pullcue.db`, so you can return to the file at any time. Do not delete the file or its volume, because it can be the only complete copy of your data.
 
-1. Remove `PULLCUE_STORE_URL` and every variable that starts with `PULLCUE_POSTGRES_`. PullCue does not start with one of those when its data is in the file. The password is in `secrets.env` or in your secret manager. On Kubernetes, take `pullcue-postgres` out of `secretNames`.
-2. Remove the setup token from where you set it in step 3. On Kubernetes, run `kubectl -n pullcue delete secret pullcue-setup`.
-3. Restart PullCue, as in step 4.
+1. Remove `PULLCUE_STORE_URL` and every variable that starts with `PULLCUE_POSTGRES_`, because PullCue does not start with one of those when its data is in the file. If a secret manager holds the password, remove it there first. On Kubernetes, take `pullcue-postgres` out of `secretNames` too.
+2. Remove the setup token from where you set it in step 3, and restart PullCue:
+
+   <!-- tabs -->
+   - **Package or tarball.** Restart PullCue as in step 4.
+   - **Container.** [Re-create the container](container.md#changing-the-configuration-later), with the `-v` option for `/data`.
+   - **Kubernetes.** Leave `persistence.enabled` as `true`. Run these in this order, which keeps PullCue in setup mode until it has the file again:
+
+     ```sh
+     helm upgrade pullcue oci://ghcr.io/pullcue/charts/pullcue \
+       --namespace pullcue --values values.yaml
+     kubectl -n pullcue delete secret pullcue-setup
+     kubectl -n pullcue rollout restart deployment/pullcue
+     ```
+
+   <!-- /tabs -->
 
 PullCue then works from the file as before, and [catches up](maintenance.md#stopping-and-restarting) on what it missed.
+
+**Before you try the move again,** empty the database with `DELETE FROM pullcue_records;`. Otherwise it still has the records that PullCue has deleted from the file since the first try.
 
 ## Moving back to the built-in file
 
@@ -547,9 +571,7 @@ The same steps move the data from Postgres to the file, with the copy in the oth
 
 2. **Restart PullCue in setup mode.** Set a setup token, as at the start of [step 3](#3-give-pullcue-a-setup-token-the-address-and-the-sign-in), and restart as in [step 4](#4-restart-in-setup-mode-and-check-the-database). For a container, the old one is already removed, so run only the `docker run` command, with `-v pullcue-data:/data` in it again.
 3. **Copy the data and check the copy,** as in [Copy the data](#5-copy-the-data), with the addresses after `--from` and `--to` swapped.
-4. **Remove the setup token,** as in [Remove the setup token](#6-remove-the-setup-token), with two differences:
-   - Before the same restart, remove the address and the sign-in too, as in step 1 of [Giving up the move](#giving-up-the-move), so that PullCue starts on the file.
-   - Keep the volume, which that step says to drop, because it holds your data from here on. For a container, keep the `-v` option for `/data`. On Kubernetes, leave `persistence.enabled` as `true`.
+4. **Start PullCue on the file,** when the second run of the copy has copied 0 records and given no error. Follow the two steps of [Giving up the move](#giving-up-the-move), which remove the address, the sign-in and the setup token. Keep the volume, because it holds your data from here on.
 
 ## Backing up
 
