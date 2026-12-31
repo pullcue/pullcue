@@ -230,7 +230,14 @@ Set both and restart PullCue, in the way that fits how you run it:
 
   Then [re-create the container](container.md#changing-the-configuration-later), because Docker reads the two files only when it creates a container. Keep the `-v` option for `/data`, since that volume holds your existing data. If you made a key file in step 3, add the option `-v "$PWD/pullcue-key.json:/etc/pullcue/key.json:ro"`, which gives the container the file.
 
-- **Kubernetes.** Add the address to the `settings` section of `values.yaml`, beside any lines already there:
+- **Kubernetes.** Create the setup token first, so that PullCue cannot start work on the empty database when it gets the address:
+
+  ```sh
+  kubectl -n pullcue create secret generic pullcue-setup \
+    --from-literal=PULLCUE_SETUP_TOKEN="$(openssl rand -hex 32)"
+  ```
+
+  Add the address to the `settings` section of `values.yaml`, beside any lines already there:
 
   ```yaml
   settings:
@@ -247,13 +254,12 @@ Set both and restart PullCue, in the way that fits how you run it:
     - pullcue-doppler
   ```
 
-  Create the setup token and apply the values, which restarts PullCue:
+  Apply the values and restart PullCue. The upgrade does not restart it if Argo CD or Flux has applied the values already, and a running pod does not see a new Secret:
 
   ```sh
-  kubectl -n pullcue create secret generic pullcue-setup \
-    --from-literal=PULLCUE_SETUP_TOKEN="$(openssl rand -hex 32)"
   helm upgrade pullcue oci://ghcr.io/pullcue/charts/pullcue \
     --namespace pullcue --values values.yaml
+  kubectl -n pullcue rollout restart deployment/pullcue
   ```
 
 <!-- /tabs -->
@@ -357,12 +363,13 @@ Remove the token from where you set it in step 4. If that was a secret manager, 
 
   If you added `pullcue-setup` to `secretNames` in step 4, take it out again.
 
-  Then delete the setup token and apply the values, which restarts PullCue:
+  Then delete the setup token, apply the values and restart PullCue. As in step 4, the upgrade alone may not restart it:
 
   ```sh
   kubectl -n pullcue delete secret pullcue-setup
   helm upgrade pullcue oci://ghcr.io/pullcue/charts/pullcue \
     --namespace pullcue --values values.yaml
+  kubectl -n pullcue rollout restart deployment/pullcue
   ```
 
 <!-- /tabs -->
@@ -374,10 +381,25 @@ To check that PullCue works, [read its log](verify.md#2-read-the-log), which has
 Until step 6, all your data is still in `pullcue.db`, so you can return to the file at any time. Do not delete the file or its volume, because it can be the only complete copy of your data.
 
 1. Remove `PULLCUE_STORE_URL`, and `PULLCUE_FIRESTORE_CREDENTIALS_FILE` if you set it.
-2. Remove the setup token from where you set it in step 4. On Kubernetes, run `kubectl -n pullcue delete secret pullcue-setup`.
-3. Restart PullCue. A container has to be [re-created](container.md#changing-the-configuration-later), with the `-v` option for `/data`. On Kubernetes, run `helm upgrade` as in step 4, with `persistence.enabled` as it was.
+2. Remove the setup token from where you set it in step 4, and restart PullCue:
+
+   <!-- tabs -->
+   - **Package or tarball.** Restart PullCue as in step 4.
+   - **Container.** [Re-create the container](container.md#changing-the-configuration-later), with the `-v` option for `/data`.
+   - **Kubernetes.** Leave `persistence.enabled` as `true`. Run these in this order, which keeps PullCue in setup mode until it has the file again:
+
+     ```sh
+     helm upgrade pullcue oci://ghcr.io/pullcue/charts/pullcue \
+       --namespace pullcue --values values.yaml
+     kubectl -n pullcue delete secret pullcue-setup
+     kubectl -n pullcue rollout restart deployment/pullcue
+     ```
+
+   <!-- /tabs -->
 
 PullCue then works from the file as before, and [catches up](maintenance.md#stopping-and-restarting) on what it missed.
+
+**Before you try the move again,** empty the database, by deleting the collection `records` from it in the Google Cloud console. Otherwise it still has the records that PullCue has deleted from the file since the first try.
 
 ## Moving back to the built-in file
 
@@ -397,9 +419,7 @@ The same steps move the data from Firestore to the file, with the copy in the ot
 
 2. **Restart PullCue in setup mode,** as in [Restart in setup mode and check the database](#4-restart-in-setup-mode-and-check-the-database). `PULLCUE_STORE_URL` is set already, so only the setup token is new. For a container, the old one is already removed, so run only the `docker run` command, with `-v pullcue-data:/data` in it again.
 3. **Copy the data and check the copy,** as in [Copy the data](#5-copy-the-data), with the addresses after `--from` and `--to` swapped.
-4. **Remove the setup token,** as in [Remove the setup token](#6-remove-the-setup-token), with two differences:
-   - Before the same restart, remove `PULLCUE_STORE_URL` too, so that PullCue starts on the file. Remove `PULLCUE_FIRESTORE_CREDENTIALS_FILE` as well if you set it, because PullCue does not start with a key file when its data is in the file.
-   - Keep the volume, which that step says to drop, because it holds your data from here on. For a container, keep the `-v` option for `/data`, and leave out the key file's. On Kubernetes, leave `persistence.enabled` as `true`.
+4. **Start PullCue on the file,** when the second run of the copy has copied 0 records and given no error. Follow the two steps of [Giving up the move](#giving-up-the-move), which remove the address and the setup token. Keep the volume, because it holds your data from here on.
 
 ## Firestore costs
 
