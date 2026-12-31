@@ -629,6 +629,12 @@ func (p *Postgres) checkRights(ctx context.Context, c *pgxpool.Conn, t postgresT
 	return nil
 }
 
+// ranOutOfTime reports whether err is a timeout. A connection attempt gives its
+// socket the deadline of the context, and either of the two can end it first.
+func ranOutOfTime(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded)
+}
+
 // connectFailure leaves out of err the attempts that say less than another one. The
 // driver tries each address of a name in turn, such as ::1 and 127.0.0.1 for
 // localhost, and gives the errors of them all. An attempt that got an answer says
@@ -644,7 +650,7 @@ func connectFailure(err error) error {
 	for _, attempt := range attempts.Unwrap() {
 		dial, isNet := errors.AsType[*net.OpError](attempt)
 		switch {
-		case errors.Is(attempt, context.DeadlineExceeded):
+		case ranOutOfTime(attempt):
 			late = append(late, attempt)
 		case !isNet || dial.Op != "dial":
 			answered = append(answered, attempt)
@@ -703,14 +709,14 @@ func (p *Postgres) explain(err error) error {
 	if cause != nil {
 		return fmt.Errorf("the certificate of the Postgres server %s was refused: check that the file that sslrootcert names in %s has the server's CA certificate (%w)", p.addr.host, storeURLVariable, cause)
 	}
-	if dial, ok := errors.AsType[*net.OpError](ce); ok && dial.Op == "dial" {
-		return fmt.Errorf("the Postgres server %s cannot be reached: %w", p.addr.host, dial)
-	}
 	if dns, ok := errors.AsType[*net.DNSError](ce); ok {
 		return fmt.Errorf("the Postgres server %s cannot be reached: %w", p.addr.host, dns)
 	}
-	if errors.Is(ce, context.DeadlineExceeded) {
+	if ranOutOfTime(ce) {
 		return fmt.Errorf("the Postgres server %s cannot be reached, because it did not answer in time: %w", p.addr.host, context.DeadlineExceeded)
+	}
+	if dial, ok := errors.AsType[*net.OpError](ce); ok && dial.Op == "dial" {
+		return fmt.Errorf("the Postgres server %s cannot be reached: %w", p.addr.host, dial)
 	}
 	// The driver's text has a line for each attempt.
 	return fmt.Errorf("connecting to the Postgres server %s: %s", p.addr.host, strings.ReplaceAll(ce.Error(), "\n", "; "))

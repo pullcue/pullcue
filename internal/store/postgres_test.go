@@ -1211,6 +1211,28 @@ func TestPostgresAddressThatAnswered(t *testing.T) {
 	}
 }
 
+// The socket's deadline can end an attempt just before the context's does. The
+// message is the same.
+func TestPostgresSocketDeadline(t *testing.T) {
+	cfg, err := pgconn.ParseConfig("postgres://u@h/db?sslmode=require")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.LookupFunc = func(context.Context, string) ([]string, error) { return []string{"::1", "127.0.0.1"}, nil }
+	cfg.DialFunc = func(_ context.Context, network, addr string) (net.Conn, error) {
+		cause := error(syscall.ECONNREFUSED)
+		if strings.HasPrefix(addr, "127.") {
+			cause = os.ErrDeadlineExceeded
+		}
+		return nil, &net.OpError{Op: "dial", Net: network, Err: cause}
+	}
+	_, err = pgconn.ConnectConfig(context.Background(), cfg)
+	p := &Postgres{addr: postgresAddress{host: "h"}}
+	if err = p.explain(err); !strings.Contains(err.Error(), "did not answer in time") || !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("got %v", err)
+	}
+}
+
 // A statement that runs out of time fails, and the store works afterwards.
 func TestPostgresStatementTimeout(t *testing.T) {
 	ctx := context.Background()
