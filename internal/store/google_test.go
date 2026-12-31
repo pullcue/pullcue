@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -26,7 +28,7 @@ func TestPostgresTokenKept(t *testing.T) {
 		for _, step := range []struct {
 			wait time.Duration
 			want string
-		}{{0, "token-1"}, {59*time.Minute - time.Second, "token-1"}, {time.Second, "token-2"}, {time.Minute, "token-2"}, {2 * time.Hour, "token-3"}} {
+		}{{0, "token-1"}, {59*time.Minute - time.Second, "token-1"}, {2 * time.Second, "token-2"}, {time.Minute, "token-2"}, {2 * time.Hour, "token-3"}} {
 			time.Sleep(step.wait)
 			got, err := tokens.token(t.Context())
 			if err != nil || got != step.want {
@@ -71,7 +73,7 @@ func TestPostgresTokenFailure(t *testing.T) {
 		if fail != nil {
 			return nil, fail
 		}
-		return &oauth2.Token{AccessToken: "token"}, nil
+		return &oauth2.Token{AccessToken: "token", Expiry: time.Now().Add(time.Hour)}, nil
 	})
 	if _, err := tokens.token(t.Context()); !errors.Is(err, fail) {
 		t.Errorf("error %v, want %v", err, fail)
@@ -82,17 +84,30 @@ func TestPostgresTokenFailure(t *testing.T) {
 	}
 }
 
-// The reasons that the metadata and google packages give in text alone. What
-// they say otherwise is not shown.
-func TestPostgresTokenProblem(t *testing.T) {
-	for text, want := range map[string]string{
-		"google: could not find default credentials. See https://cloud.google.com/docs for more information": "PullCue looked for PULLCUE_POSTGRES_GOOGLE_CREDENTIALS_FILE, then GOOGLE_APPLICATION_CREDENTIALS",
-		"private key should be a PEM or plain PKCS1 or PKCS8; hunter2":                                       "a reason that PullCue does not show",
-		"oauth2/google: status code 403: hunter2":                                                            "a reason that PullCue does not show",
-	} {
-		got := tokenProblem(errors.New(text), &lastRequest{}, postgresCredentialsVariable).Error()
-		if !strings.Contains(got, want) || strings.Contains(got, "hunter2") {
-			t.Errorf("%q gives %q, want %q in it", text, got, want)
-		}
+// A machine without credentials has a reason that names the places where PullCue
+// looked. The error is the google package's own.
+func TestPostgresTokenNoCredentials(t *testing.T) {
+	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "")
+	err := errors.New("google: could not find default credentials. See https://cloud.google.com/docs for more information")
+	got := tokenProblem(err, &lastRequest{}, "", postgresCredentialsVariable).Error()
+	if !strings.Contains(got, "PullCue looked for PULLCUE_POSTGRES_GOOGLE_CREDENTIALS_FILE, then GOOGLE_APPLICATION_CREDENTIALS") {
+		t.Errorf("%q", got)
+	}
+}
+
+// With a proxy that is down, the proxy is named and not the token service alone.
+func TestPostgresTokenProxyDown(t *testing.T) {
+	transport := &http.Transport{Proxy: http.ProxyURL(&url.URL{Scheme: "http", User: url.UserPassword("u", "hunter2"), Host: "127.0.0.1:1"})}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://token.invalid/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := transport.RoundTrip(req)
+	if err == nil {
+		_ = resp.Body.Close()
+		t.Fatal("the request was answered")
+	}
+	if got := networkProblem(err); !strings.Contains(got, "the proxy that HTTPS_PROXY names does not work") || strings.Contains(got, "hunter2") {
+		t.Errorf("%q", got)
 	}
 }

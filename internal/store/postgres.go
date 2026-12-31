@@ -102,6 +102,10 @@ const postgresTokenScope = "https://www.googleapis.com/auth/sqlservice.login"
 // credentials file, unless Options has another limit.
 const postgresTokenTimeout = 10 * time.Second
 
+// postgresTokenWarning is the least time between two warnings that there is no
+// token.
+const postgresTokenWarning = 5 * time.Minute
+
 // PullCue's variables, named here only in messages: the values arrive in Open's
 // arguments.
 const (
@@ -272,7 +276,11 @@ func postgresConfig(storeURL string, a postgresAddress, opts Options) (*pgxpool.
 		if err != nil {
 			return nil, err
 		}
-		cfg.BeforeConnect = tokenAsPassword(newGoogleTokens(fetch))
+		asked := "the machine's metadata server, or the token service of the credentials that Google's discovery found,"
+		if opts.PostgresGoogleCredentialsFile != "" {
+			asked = "Google's token service"
+		}
+		cfg.BeforeConnect = tokenAsPassword(newGoogleTokens(fetch), asked, opts.log(), a.host)
 	}
 	return cfg, nil
 }
@@ -291,20 +299,35 @@ func verifiesServer(c *pgx.ConnConfig) bool {
 // tokenAsPassword gives a function that the pool calls before it opens a
 // connection. It sets the connection's password to a Google token. A connection
 // that is already open is left alone when its token ends, because Cloud SQL
-// leaves it open too.
-func tokenAsPassword(tokens *googleTokens) func(context.Context, *pgx.ConnConfig) error {
+// leaves it open too. asked says who gives the tokens.
+//
+// The function also logs a failure, but not one after another. The operation that
+// waits for the connection can run out of time first, and its error then does not
+// say why.
+func tokenAsPassword(tokens *googleTokens, asked string, log *slog.Logger, host string) func(context.Context, *pgx.ConnConfig) error {
+	var mu sync.Mutex
+	var logged time.Time
 	return func(ctx context.Context, c *pgx.ConnConfig) error {
 		ctx, cancel := context.WithTimeout(ctx, c.ConnectTimeout)
 		defer cancel()
 		token, err := tokens.token(ctx)
+		if err == nil {
+			c.Password = token
+			return nil
+		}
+		if errors.Is(err, context.Canceled) {
+			return err
+		}
 		if errors.Is(err, context.DeadlineExceeded) {
-			err = errors.New("no answer came in time")
+			err = fmt.Errorf("%s did not answer in time: check that PullCue can reach it", asked)
 		}
-		if err != nil {
-			return fmt.Errorf("PullCue could not get a Google token to sign in to the Postgres server: %w", err)
+		mu.Lock()
+		defer mu.Unlock()
+		if logged.IsZero() || time.Since(logged) >= postgresTokenWarning {
+			logged = time.Now()
+			log.Warn("could not get a Google token to sign in to the Postgres server, so no new connection can be opened", "server", host, "err", err)
 		}
-		c.Password = token
-		return nil
+		return fmt.Errorf("PullCue could not get a Google token to sign in to the Postgres server: %w", err)
 	}
 }
 

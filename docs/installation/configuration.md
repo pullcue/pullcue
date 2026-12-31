@@ -47,7 +47,7 @@ Used only when `PULLCUE_STORE_URL` names a Postgres database. PullCue signs in w
 | Variable | Secret | Purpose |
 |---|---|---|
 | `PULLCUE_POSTGRES_PASSWORD` | Yes | The password of the user in `PULLCUE_STORE_URL`. It never goes in the address: PullCue refuses an address that has a password in it |
-| `PULLCUE_POSTGRES_AUTH` | No | How PullCue signs in. `password` is the default. With `google-iam` it signs in to Cloud SQL as a Google service account, with an access token that it gets from Google for each new connection when the last one is about to end. See [IAM login on Cloud SQL](#iam-login-on-cloud-sql) |
+| `PULLCUE_POSTGRES_AUTH` | No | How PullCue signs in. `password` is the default. With `google-iam` it signs in to Cloud SQL as a Google service account. Each new connection signs in with an access token from Google. PullCue asks for a new token when the one it has is about to end. See [IAM login on Cloud SQL](#iam-login-on-cloud-sql) |
 | `PULLCUE_POSTGRES_GOOGLE_CREDENTIALS_FILE` | No | The path of a Google credentials file, for `google-iam` off Google Cloud. The file itself is a secret. Unset, Google's standard discovery is used |
 
 ### Optional

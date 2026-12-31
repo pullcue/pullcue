@@ -76,20 +76,24 @@ func (f *googleCredentialsFile) credentials(ctx context.Context, scope string) (
 // unless Google gives out one with less.
 const googleTokenLeft = time.Minute
 
+// tokenFunc is a function as a token source.
+type tokenFunc func() (*oauth2.Token, error)
+
+func (f tokenFunc) Token() (*oauth2.Token, error) { return f() }
+
 // googleTokens gives Google access tokens, and keeps the last one.
 //
-// The sources of the oauth2 package keep a token until it has 10 seconds left,
+// The sources of the google package keep a token until it has 10 seconds left,
 // and most cannot be told another time. So fetch makes a new source for each
 // token, and the token is kept here.
 type googleTokens struct {
-	fetch func() (*oauth2.Token, error)
-	// turn has an element while somebody uses kept or fetches a token.
+	source oauth2.TokenSource
+	// turn has an element while somebody uses source.
 	turn chan struct{}
-	kept *oauth2.Token
 }
 
-func newGoogleTokens(fetch func() (*oauth2.Token, error)) *googleTokens {
-	return &googleTokens{fetch: fetch, turn: make(chan struct{}, 1)}
+func newGoogleTokens(fetch tokenFunc) *googleTokens {
+	return &googleTokens{source: oauth2.ReuseTokenSourceWithExpiry(nil, fetch, googleTokenLeft), turn: make(chan struct{}, 1)}
 }
 
 // token gives a token. It waits no longer than ctx. A request that is under way
@@ -101,28 +105,22 @@ func (g *googleTokens) token(ctx context.Context) (string, error) {
 	case <-ctx.Done():
 		return "", ctx.Err()
 	}
-	if g.kept != nil && time.Until(g.kept.Expiry) > googleTokenLeft {
-		defer func() { <-g.turn }()
-		return g.kept.AccessToken, nil
-	}
 	type result struct {
-		token string
+		token *oauth2.Token
 		err   error
 	}
 	done := make(chan result, 1)
 	go func() {
 		defer func() { <-g.turn }()
-		t, err := g.fetch()
-		if err != nil {
-			done <- result{err: err}
-			return
-		}
-		g.kept = t
-		done <- result{token: t.AccessToken}
+		t, err := g.source.Token()
+		done <- result{t, err}
 	}()
 	select {
 	case r := <-done:
-		return r.token, r.err
+		if r.err != nil {
+			return "", r.err
+		}
+		return r.token.AccessToken, nil
 	case <-ctx.Done():
 		return "", ctx.Err()
 	}
@@ -134,7 +132,7 @@ func (g *googleTokens) token(ctx context.Context) (string, error) {
 // credentials file may take timeout.
 //
 // No error of the function shows a part of a credential, a token or an answer.
-func googleTokenFetcher(path, variable, scope string, timeout time.Duration) (func() (*oauth2.Token, error), error) {
+func googleTokenFetcher(path, variable, scope string, timeout time.Duration) (tokenFunc, error) {
 	var file *googleCredentialsFile
 	if path != "" {
 		var err error
@@ -159,11 +157,11 @@ func googleTokenFetcher(path, variable, scope string, timeout time.Duration) (fu
 			creds, err = google.FindDefaultCredentials(ctx, scope)
 		}
 		if err != nil {
-			return nil, tokenProblem(err, last, variable)
+			return nil, tokenProblem(err, last, path, variable)
 		}
 		t, err := creds.TokenSource.Token()
 		if err != nil {
-			return nil, tokenProblem(err, last, variable)
+			return nil, tokenProblem(err, last, path, variable)
 		}
 		if t.AccessToken == "" {
 			return nil, errors.New("the answer to the request has no token in it")
@@ -205,20 +203,31 @@ var (
 
 // tokenProblem says why there is no token. The texts of Google's packages can
 // hold the body of an answer, so it passes none of them on, and says only what it
-// knows to be safe.
-func tokenProblem(err error, last *lastRequest, variable string) error {
-	const check = "check that the credentials are still valid, and the clock of the machine that PullCue runs on"
+// knows to be safe. path is the credentials file that variable names, or empty.
+func tokenProblem(err error, last *lastRequest, path, variable string) error {
 	switch {
 	case last.err != nil:
 		return fmt.Errorf("the token service %s %s", last.host, networkProblem(last.err))
+	case last.status == http.StatusForbidden:
+		return fmt.Errorf("the token service %s answered 403%s: if the credentials impersonate a service account, check that they have the role roles/iam.serviceAccountTokenCreator on it", last.host, tokenErrorCode(err))
 	case last.status != 0 && last.status/100 != 2:
-		return fmt.Errorf("the token service %s answered %d%s: %s", last.host, last.status, tokenErrorCode(err), check)
+		return fmt.Errorf("the token service %s answered %d%s: check that the credentials are still valid, and the clock of the machine that PullCue runs on", last.host, last.status, tokenErrorCode(err))
 	case last.status != 0:
 		return fmt.Errorf("the answer of the token service %s cannot be read", last.host)
 	}
+	// No request was made with a credentials file, so a fault in one is in the file
+	// or in what it names.
+	const unusable = "the Google credentials file %s, named by %s, cannot be used: check that the file is complete, with its private key or refresh token, and that any file it names exists"
+	if path != "" {
+		return fmt.Errorf(unusable, path, variable)
+	}
+	const standard = "GOOGLE_APPLICATION_CREDENTIALS"
+	if found := os.Getenv(standard); found != "" {
+		return fmt.Errorf(unusable, found, standard)
+	}
 	text := err.Error()
 	if m := metadataStatus.FindStringSubmatch(text); m != nil {
-		return fmt.Errorf("the metadata server of the machine answered %s", m[1])
+		return fmt.Errorf("the metadata server of the machine answered %s: on GKE, check that the Kubernetes service account of PullCue has the role roles/iam.workloadIdentityUser on the Google service account", m[1])
 	}
 	if strings.HasPrefix(text, metadataMissing) {
 		return errors.New("the metadata server of the machine has no service account for PullCue")
@@ -227,18 +236,20 @@ func tokenProblem(err error, last *lastRequest, variable string) error {
 		return fmt.Errorf("the metadata server of the machine %s", networkProblem(request.Err))
 	}
 	if strings.HasPrefix(text, "google: could not find default credentials") {
-		return fmt.Errorf("PullCue looked for %s, then GOOGLE_APPLICATION_CREDENTIALS and the well-known file of gcloud, then the identity of the machine on Google Cloud, and found none", variable)
+		return fmt.Errorf("PullCue looked for %s, then %s and the well-known file of gcloud, then the identity of the machine on Google Cloud, and found none", variable, standard)
 	}
-	if strings.HasPrefix(text, "google: error getting credentials using GOOGLE_APPLICATION_CREDENTIALS") {
-		return errors.New("the file that GOOGLE_APPLICATION_CREDENTIALS names cannot be read, or is not a Google credentials file")
-	}
-	return errors.New("the Google credentials cannot be used, for a reason that PullCue does not show because it can hold a part of a secret")
+	return errors.New("the well-known credentials file of gcloud, application_default_credentials.json, cannot be used: make it again with gcloud auth application-default login, or remove it")
 }
 
 // networkProblem says how a request failed that got no answer.
 func networkProblem(err error) string {
-	if op, ok := errors.AsType[*net.OpError](err); ok && op.Op == "dial" {
-		return "cannot be reached: " + op.Error()
+	if op, ok := errors.AsType[*net.OpError](err); ok {
+		switch op.Op {
+		case "dial":
+			return "cannot be reached: " + op.Error()
+		case "proxyconnect":
+			return "cannot be reached, because the proxy that HTTPS_PROXY names does not work: " + op.Error()
+		}
 	}
 	if cause := certificateError(err); cause != nil {
 		return "has a certificate that was refused: " + cause.Error()
