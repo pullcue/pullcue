@@ -14,7 +14,7 @@ It can keep that data in one of three stores. The built-in file is the default, 
 | To set up | Nothing | A database, a service account and one variable | A database, a user, and variables for the address and the sign-in |
 | Copies of PullCue | One | Up to 10 | Up to 10 |
 | Needs | A disk that outlives PullCue. On Kubernetes, a PersistentVolumeClaim (PVC) is required. The Helm chart creates it | A Google Cloud project. PullCue then needs no volume | Postgres 15 or later. PullCue then needs no volume |
-| Costs | Nothing | Google charges for each read and write. See [Firestore costs](datastore-firestore.md#firestore-costs) | What your server costs you |
+| Costs | Nothing | Google charges for each read and write. See [Firestore costs](datastore-firestore.md#firestore-costs) | Nothing beyond what your server costs |
 | Backing up | Copy the file while PullCue is stopped | Google Cloud's own backups | With your other Postgres databases |
 
 ## Which to choose

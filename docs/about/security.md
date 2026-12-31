@@ -59,7 +59,7 @@ PullCue does not collect source code or email addresses, and it does not store G
 
 Expired records are removed once a day while PullCue is running, and each time it starts, so a record can remain for up to a day after it expires. Removing a record from the data store does not remove it from your backups.
 
-PullCue does not encrypt the local file. It creates the file with permissions that allow only the user PullCue runs as to read it. If you need the data encrypted at rest, use an encrypted disk, and protect your backups in the same way. Firestore data is [encrypted at rest by Google](https://docs.cloud.google.com/firestore/docs/server-side-encryption). In Postgres, encryption at rest is up to the server. The connection to Postgres is encrypted if you [configure it to be](../installation/datastore-postgres.md#3-give-pullcue-the-address-and-the-sign-in), and PullCue logs a warning if a connection to another machine is not.
+PullCue does not encrypt the local file. It creates the file with permissions that allow only the user PullCue runs as to read it. If you need the data encrypted at rest, use an encrypted disk, and protect your backups in the same way. Firestore data is [encrypted at rest by Google](https://docs.cloud.google.com/firestore/docs/server-side-encryption). In Postgres, encryption at rest is up to the server. The connection to Postgres is encrypted if you [configure it to be](../installation/configuration.md#the-address-of-a-postgres-database), and PullCue logs a warning if a connection to another machine is not.
 
 ## When someone leaves or disconnects
 
@@ -109,7 +109,7 @@ GitHub must be able to reach `/github/webhook`. For github.com, that means the p
 
 - **GitHub,** over HTTPS: github.com and its API, or your own GitHub Enterprise Server. Every 5 minutes, PullCue asks GitHub which pull requests changed. It then reads those that it does not know the latest state of, with their checks and workflow runs. It also reads GitHub's list of the webhooks it sent, to see whether they arrive.
 - **Slack,** over HTTPS and an encrypted WebSocket.
-- **Google Cloud,** over HTTPS, if you use Firestore as the data store, or if PullCue signs in to Cloud SQL as a Google service account. In the second case, PullCue only asks Google for the token that it signs in with.
+- **Google Cloud,** over HTTPS, if you use Firestore as the data store, or if PullCue signs in to Cloud SQL as a Google service account. In the second case, PullCue only asks Google for the token that it signs in with. Where PullCue runs on Google Cloud, it gets its tokens from the machine's metadata server, over plain HTTP that does not leave the machine.
 - **Your Postgres server,** if you use Postgres as the data store.
 
 The icons in PullCue's Slack messages are images hosted on `pullcue.dev`. PullCue does not fetch them itself. It gives Slack their addresses, which are the same for every deployment and contain no information about you, your repositories or your pull requests. It also gives Slack the address of the pull request author's picture on GitHub.

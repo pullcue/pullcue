@@ -8,20 +8,24 @@ Most installs do not need Postgres, and [Choose a data store](datastore.md) says
 
 1. Create a database, and a user for PullCue.
 2. Create PullCue's table, or allow PullCue to create it.
-3. Give PullCue the database's address and a way to sign in.
+3. Give PullCue a setup token, the database's address and a way to sign in.
 4. Restart PullCue in setup mode, and check on its setup page that it can use the database.
 5. Copy the data from the file to the database.
 6. Remove the setup token, which takes PullCue out of setup mode. It then works from Postgres.
 
 **If PullCue is already working,** follow all six. Step 5 copies its data, so that nobody has to link their account or add a channel notification again, and step 6 starts PullCue on the copy.
 
-PullCue is out of action from step 4 until step 6 is done. It sends no notifications in that time, and `/pullcue` does not answer. IAM login on a Compute Engine VM also stops it for a minute or two in step 3. When it starts work again, it asks GitHub what changed and sends the notifications that are still due. Anything that happened more than 30 minutes earlier [comes in one list](maintenance.md#stopping-and-restarting), so do steps 4 to 6 in one sitting, to keep the stop short. Notifications that were still waiting to be sent are copied with the rest of the data, and are dropped once they have waited 24 hours.
+PullCue is out of action from step 4 until step 6 is done. It sends no notifications in that time, and `/pullcue` does not answer. When it starts work again, it asks GitHub what changed and sends the notifications that are still due. Anything that happened more than 30 minutes earlier [comes in one list](maintenance.md#stopping-and-restarting), so do steps 4 to 6 in one sitting, to keep the stop short. Notifications that were still waiting to be sent are copied with the rest of the data, and are dropped once they have waited 24 hours. IAM login on a Compute Engine VM can also stop PullCue for a minute or two in step 1.
+
+**If the data is in Firestore,** follow all six too, with the Firestore address after `--from` in step 5. When you change `PULLCUE_STORE_URL` in step 3, remove `PULLCUE_FIRESTORE_CREDENTIALS_FILE` if it is set, because PullCue does not start with it on Postgres. In step 5, set it again for the `copy-store` command alone.
 
 **If you are installing PullCue,** there is no data to move, so steps 1 to 4 are enough. Do them straight after you deploy PullCue, before you create the GitHub App and the Slack App, because the setup page keeps its record of the two in the data store, and a record made in the file is not in Postgres. On Kubernetes, start from [If you chose Firestore or Postgres](kubernetes.md#if-you-chose-firestore-or-postgres) instead, which sets Postgres up before the chart is installed.
 
 ## Before you start
 
-**Choose how PullCue signs in.** Steps 1 and 3 differ for each way:
+**Check that PullCue is version 0.2.0 or later.** Earlier ones cannot use Postgres. The [status page](status-page.md) shows the version. If yours is older, [upgrade it](maintenance.md#upgrading) first.
+
+**Choose how PullCue signs in.** Steps 1 to 3 differ for each way:
 
 | Way to sign in | Choose it for |
 |---|---|
@@ -103,13 +107,41 @@ gcloud sql users create pullcue@my-project.iam \
   --instance=my-instance --type=cloud_iam_service_account
 ```
 
+**Let PullCue act as the service account,** in the way that fits where it runs. Outside Google Cloud, a key file does that, and step 3 covers it.
+
+<!-- tabs -->
+- **Package, tarball or container.** A Compute Engine VM acts as the service account that it runs as. If that is another one, change it. Google allows that only while the VM is stopped, which stops PullCue too.
+
+  **If people and GitHub reach PullCue at the VM's own external IP address, reserve that address first.** Otherwise the VM has a new one when it starts again, and PullCue's DNS record leads nowhere. Google says [how to make the address static](https://cloud.google.com/compute/docs/ip-addresses/configure-static-external-ip-address). Then run:
+
+  ```sh
+  gcloud compute instances stop my-vm --zone=europe-west2-a
+  gcloud compute instances set-service-account my-vm --zone=europe-west2-a \
+    --service-account=pullcue@my-project.iam.gserviceaccount.com \
+    --scopes=cloud-platform
+  gcloud compute instances start my-vm --zone=europe-west2-a
+  ```
+
+- **Kubernetes.** On GKE, which is Google Kubernetes Engine, Workload Identity lets PullCue's pod act as the service account without a key. This command lets the Kubernetes service account `pullcue`, in the namespace `pullcue`, act as the Google one. Google can take a minute or two to apply it:
+
+  ```sh
+  gcloud iam service-accounts add-iam-policy-binding \
+    pullcue@my-project.iam.gserviceaccount.com \
+    --role=roles/iam.workloadIdentityUser \
+    --member="serviceAccount:my-project.svc.id.goog[pullcue/pullcue]"
+  ```
+
+  [The Firestore page](datastore-firestore.md#on-gke-with-workload-identity) says what to change if your names are different, or if the cluster does not have Workload Identity yet.
+
+<!-- /tabs -->
+
 <!-- /tabs -->
 
 ## 2. Create the table, or let PullCue create it
 
 PullCue keeps everything in one table, `pullcue_records`. It can create the table itself, or you can create it and give PullCue only the right to use it.
 
-Either way, run the SQL below in the new database, and not in the one that your client opens first. In `psql`, `\c pullcue` changes to it. Run it as the user who created the database. On Cloud SQL, that is the built-in user `postgres`: sign in with it to Cloud SQL Studio in the Google Cloud console, or with `psql` from a machine that can reach the instance. If you do not have its password, `gcloud sql users set-password postgres --instance=my-instance --prompt-for-password` sets a new one.
+Either way, run the SQL below in the new database, and not in the one that your client opens first. In `psql`, `\c pullcue` changes to it. Run it as the user who created the database. On Cloud SQL, that is the built-in user `postgres`: sign in with it to Cloud SQL Studio in the Google Cloud console, or with `psql` from a machine that can reach the instance. If you do not have its password, `gcloud sql users set-password postgres --instance=my-instance --prompt-for-password` sets a new one. Ask first who else uses it, because everything else that signs in as `postgres` stops working until it has the new password.
 
 **With IAM login or the Auth Proxy,** write PullCue's user as `"pullcue@my-project.iam"` in place of `pullcue` at the end of each `GRANT`. The double quotes are needed.
 
@@ -142,11 +174,37 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON pullcue_records TO pullcue;
 
 PullCue needs no other rights. It checks the table each time it starts, and says what is wrong if a column, the primary key or the collation is different.
 
-## 3. Give PullCue the address and the sign-in
+## 3. Give PullCue a setup token, the address and the sign-in
 
-PullCue reads the database's address from `PULLCUE_STORE_URL`. Follow the section for the way you chose.
+**Set the setup token before anything else in this step.** `PULLCUE_SETUP_TOKEN` puts PullCue in setup mode the next time it starts. Without it, PullCue would start work on the empty database if it restarted for any reason once it has the address.
 
-**Do not restart PullCue or run `helm upgrade` until step 4.** Without a setup token, PullCue would start work on the empty database.
+These commands make a random token. On a new install PullCue has one already, so leave this out. If a secret manager writes your `secrets.env`, set the token in the manager instead, because a line that you add to the file yourself is overwritten.
+
+<!-- tabs -->
+- **Package.** Run:
+
+  ```sh
+  echo "PULLCUE_SETUP_TOKEN=$(openssl rand -hex 32)" | sudo tee -a /etc/pullcue/secrets.env > /dev/null
+  ```
+
+- **Tarball or container.** In the directory that holds `secrets.env`:
+
+  ```sh
+  echo "PULLCUE_SETUP_TOKEN=$(openssl rand -hex 32)" >> secrets.env
+  ```
+
+- **Kubernetes.** Create the token's Secret:
+
+  ```sh
+  kubectl -n pullcue create secret generic pullcue-setup \
+    --from-literal=PULLCUE_SETUP_TOKEN="$(openssl rand -hex 32)"
+  ```
+
+  **If you use [Doppler](secrets-doppler.md#remove-the-setup-token), or set `secretNames` yourself,** check that `pullcue-setup` is in that list in `values.yaml`. You may have removed it at the end of the install, and without it PullCue does not see the token.
+
+<!-- /tabs -->
+
+**Then give PullCue the address and the sign-in.** PullCue reads the address from `PULLCUE_STORE_URL`. Follow the section for the way you chose:
 
 <!-- tabs -->
 
@@ -164,7 +222,7 @@ postgres://pullcue@db.example.com:5432/pullcue?sslmode=verify-full&sslrootcert=/
 
 [The address of a Postgres database](configuration.md#the-address-of-a-postgres-database) has the other parameters. For a Cloud SQL instance, the [next section](#with-iam-login-on-cloud-sql) shows how to get the host and the certificate.
 
-The password goes in `PULLCUE_POSTGRES_PASSWORD`, which is a secret. If a secret manager holds PullCue's secrets, add it there, and leave out the part about it below.
+The password goes in `PULLCUE_POSTGRES_PASSWORD`, which is a secret. If a secret manager holds PullCue's secrets, leave out the part about it below, and add it there after you have set the address. PullCue does not start if it has the password and no Postgres address.
 
 <!-- tabs -->
 - **Package.** Copy the certificate into `/etc/pullcue` and add the address to `settings.env`:
@@ -245,8 +303,10 @@ gcloud sql instances describe my-instance \
 
 | The instance | Host in the address | `sslmode` |
 |---|---|---|
-| It has a private IP address in your network, and the CA mode is `GOOGLE_MANAGED_INTERNAL_CA`, the default | The private IP address | `verify-ca` |
+| You reach it at its private or its public IP address, and the CA mode is `GOOGLE_MANAGED_INTERNAL_CA`, the default | The IP address | `verify-ca` |
 | You reach it through Private Service Connect, or its CA mode is another one | The DNS name, with the dot at its end | `verify-full` |
+
+In what `gcloud` prints, the private IP address has the type `PRIVATE` and the public one `PRIMARY`. The type `OUTGOING` is for connections that the instance makes, so PullCue cannot connect to that address. The instance accepts connections to its public address only from its [authorised networks](https://cloud.google.com/sql/docs/postgres/configure-ip), so add the address that PullCue's connections come from. On GKE, the private address needs a cluster that is VPC-native and in the same network as the instance.
 
 The user is the database user from step 1, with `%40` in place of the `@`. These are examples of the two:
 
@@ -256,48 +316,25 @@ postgres://pullcue%40my-project.iam@10.20.0.5/pullcue?sslmode=verify-ca&sslrootc
 postgres://pullcue%40my-project.iam@1a23b4cd5e67.1a2b345c6d27.europe-west2.sql.goog./pullcue?sslmode=verify-full&sslrootcert=/etc/pullcue/postgres-ca.pem
 ```
 
-Copy the DNS name as `gcloud` prints it. Cloud SQL writes the name in the certificate with the dot at its end, and the two have to be the same. PullCue also has to be able to look the name up. If your network has no DNS record for it, [add one](https://cloud.google.com/sql/docs/postgres/configure-private-service-connect) that leads to the instance.
+Copy the DNS name as `gcloud` prints it. Cloud SQL writes the name in the certificate with the dot at its end, and the two have to be the same. PullCue also has to be able to look the name up. If there is no DNS record for it, [add one](https://cloud.google.com/sql/docs/postgres/configure-ssl-instance#enable-server-id-verify) that leads to the instance.
 
-**Give PullCue the service account's identity,** in the way that fits where it runs:
+**Give PullCue the address and the certificate:**
 
 <!-- tabs -->
-- **Package, tarball or container.** On a Compute Engine VM, PullCue acts as the service account that the VM runs as. Google allows that to be changed only while the VM is stopped, which stops PullCue too:
-
-  ```sh
-  gcloud compute instances stop my-vm --zone=europe-west2-a
-  gcloud compute instances set-service-account my-vm --zone=europe-west2-a \
-    --service-account=pullcue@my-project.iam.gserviceaccount.com \
-    --scopes=cloud-platform
-  gcloud compute instances start my-vm --zone=europe-west2-a
-  ```
-
-  When the VM is up again, PullCue works as before, with the file, until step 4.
-
-  Then put `postgres-ca.pem` in place and add the address to `settings.env`, in the same way as [with a password](#with-a-password), but without setting `PULLCUE_POSTGRES_PASSWORD`. Add this line to `settings.env` as well:
+- **Package, tarball or container.** Put `postgres-ca.pem` in place and add the address to `settings.env`, in the same way as [with a password](#with-a-password), but without setting `PULLCUE_POSTGRES_PASSWORD`. Add this line to `settings.env` as well:
 
   ```
   PULLCUE_POSTGRES_AUTH=google-iam
   ```
 
-- **Kubernetes.** On GKE, which is Google Kubernetes Engine, Workload Identity lets PullCue's pod act as the service account without a key. The cluster has to be VPC-native and in the same network as the instance. This command lets the Kubernetes service account `pullcue`, in the namespace `pullcue`, act as the Google one:
-
-  ```sh
-  gcloud iam service-accounts add-iam-policy-binding \
-    pullcue@my-project.iam.gserviceaccount.com \
-    --role=roles/iam.workloadIdentityUser \
-    --member="serviceAccount:my-project.svc.id.goog[pullcue/pullcue]"
-  ```
-
-  [The Firestore page](datastore-firestore.md#on-gke-with-workload-identity) says what to change if your names are different, or if the cluster does not have Workload Identity yet.
-
-  Put the certificate in a ConfigMap:
+- **Kubernetes.** Put the certificate in a ConfigMap:
 
   ```sh
   kubectl -n pullcue create configmap pullcue-postgres-ca \
     --from-file=ca.pem=postgres-ca.pem
   ```
 
-  Add this to `values.yaml`, with your own address. If the file already has one of these sections, add the lines to that section, because Helm keeps only the last of two sections with the same name, and gives no error:
+  Add this to `values.yaml`, with your own address. The annotation names the Google service account that the pod acts as. If the file already has one of these sections, add the lines to that section, because Helm keeps only the last of two sections with the same name, and gives no error:
 
   ```yaml
   settings:
@@ -322,9 +359,9 @@ Copy the DNS name as `gcloud` prints it. Cloud SQL writes the name in the certif
 
 ### Through the Cloud SQL Auth Proxy
 
-Google's [Cloud SQL Auth Proxy](https://cloud.google.com/sql/docs/postgres/sql-proxy) signs in to the instance and encrypts the connection, and PullCue connects to the proxy. Run the proxy on the machine that PullCue runs on, or in PullCue's pod, because the connection between the two is not encrypted. PullCue's chart does not add the proxy to the pod. Google's [Cloud SQL Proxy Operator](https://cloud.google.com/sql/docs/postgres/connect-proxy-operator) can.
+Google's [Cloud SQL Auth Proxy](https://cloud.google.com/sql/docs/postgres/sql-proxy) signs in to the instance and encrypts the connection, and PullCue connects to the proxy. Google says [how to run it](https://cloud.google.com/sql/docs/postgres/connect-auth-proxy), and what it needs, such as the Cloud SQL Admin API in your project.
 
-The service account that the proxy runs as needs the role `roles/cloudsql.client`, as well as the one from step 1:
+The proxy acts as the service account from step 1. Outside Google Cloud, create a [key file](datastore-firestore.md#anywhere-else-a-key-file) and name it in the proxy's option `--credentials-file`. The service account needs one more role for the proxy:
 
 ```sh
 gcloud projects add-iam-policy-binding my-project \
@@ -332,7 +369,15 @@ gcloud projects add-iam-policy-binding my-project \
   --role=roles/cloudsql.client
 ```
 
-Start the proxy with `--auto-iam-authn`, and set `PULLCUE_STORE_URL` to its address, in `settings.env` or under `settings` in `values.yaml`:
+Start the proxy with the option `--auto-iam-authn`. If the instance has no public IP address, add `--private-ip`, or `--psc` if you reach it through Private Service Connect.
+
+The connection between PullCue and the proxy is not encrypted, so run the two side by side:
+
+- **Package or tarball.** Run the proxy on the same machine.
+- **Container.** Create a Docker network, and run PullCue and the proxy as two containers on it. Give the proxy the option `--address 0.0.0.0`. In the address below, put the name of the proxy's container in place of `127.0.0.1`, which in PullCue's container is that container itself. PullCue then logs a warning that the connection is not encrypted.
+- **Kubernetes.** Run the proxy in PullCue's pod. PullCue's chart does not add it, but Google's [Cloud SQL Proxy Operator](https://cloud.google.com/sql/docs/postgres/connect-proxy-operator) can. On GKE, the pod also needs the annotation under `serviceAccount` that is [shown for IAM login](#with-iam-login-on-cloud-sql).
+
+Set `PULLCUE_STORE_URL` to the proxy's address, in `settings.env` or under `settings` in `values.yaml`:
 
 ```
 postgres://pullcue%40my-project.iam@127.0.0.1:5432/pullcue?sslmode=disable
@@ -346,41 +391,13 @@ PullCue needs no password and no certificate here. Leave `PULLCUE_POSTGRES_AUTH`
 
 In setup mode PullCue sends nothing, and its setup page says whether it can use the database. You therefore learn of a wrong address or a missing right before any data is moved.
 
-`PULLCUE_SETUP_TOKEN` puts PullCue in setup mode, and the setup page asks for it. The commands below make a random one. On a new install PullCue has a token already, so leave out the command that makes one. If a secret manager writes your `secrets.env`, leave that command out too and set the token in the manager, because a line that you add to the file yourself is overwritten.
-
 <!-- tabs -->
-- **Package.** Run:
+- **Package.** Run `sudo systemctl restart pullcue`.
+- **Tarball.** Stop PullCue and start it again.
+- **Container.** [Re-create the container](container.md#changing-the-configuration-later), because Docker reads `settings.env` and `secrets.env` only when it creates a container. Keep the `-v` option for `/data`, since that volume holds your existing data. If you have a certificate from step 3, add the option `-v "$PWD/postgres-ca.pem:/etc/pullcue/postgres-ca.pem:ro"`, which gives the container the file.
+- **Kubernetes.** If you are moving from the built-in file, leave `persistence.enabled` as it is in `values.yaml`. It keeps the volume that holds your existing data. Then apply the values, which restarts PullCue:
 
   ```sh
-  echo "PULLCUE_SETUP_TOKEN=$(openssl rand -hex 32)" | sudo tee -a /etc/pullcue/secrets.env > /dev/null
-  sudo systemctl restart pullcue
-  ```
-
-- **Tarball.** In the directory that holds `secrets.env`:
-
-  ```sh
-  echo "PULLCUE_SETUP_TOKEN=$(openssl rand -hex 32)" >> secrets.env
-  ```
-
-  Then stop PullCue and start it again.
-
-- **Container.** In the directory that holds `secrets.env`:
-
-  ```sh
-  echo "PULLCUE_SETUP_TOKEN=$(openssl rand -hex 32)" >> secrets.env
-  ```
-
-  Then [re-create the container](container.md#changing-the-configuration-later), because Docker reads the two files only when it creates a container. Keep the `-v` option for `/data`, since that volume holds your existing data. If you have a certificate from step 3, add the option `-v "$PWD/postgres-ca.pem:/etc/pullcue/postgres-ca.pem:ro"`, which gives the container the file.
-
-- **Kubernetes.** If you are moving from the built-in file, leave `persistence.enabled` as it is in `values.yaml`. It keeps the volume that holds your existing data.
-
-  **If you use [Doppler](secrets-doppler.md#remove-the-setup-token), or set `secretNames` yourself,** check that `pullcue-setup` is in that list. You may have removed it at the end of the install. Without it, PullCue does not see the setup token, and starts work on the empty database instead of going into setup mode.
-
-  Create the setup token and apply the values, which restarts PullCue:
-
-  ```sh
-  kubectl -n pullcue create secret generic pullcue-setup \
-    --from-literal=PULLCUE_SETUP_TOKEN="$(openssl rand -hex 32)"
   helm upgrade pullcue oci://ghcr.io/pullcue/charts/pullcue \
     --namespace pullcue --values values.yaml
   ```
@@ -400,7 +417,7 @@ Otherwise, the page's section "Data store" says one of three things:
 
 - **"Working", and it names your database.** PullCue has the table, and can read and write it. Go on to step 5.
 - **"Working", and it names a file.** PullCue does not have the new `PULLCUE_STORE_URL`. Check where you set it, and restart PullCue.
-- **"Cannot be opened".** The page gives the reason, and [Troubleshooting](troubleshooting.md#postgres) says what to do about each reason. If you correct something in the database, loading the page again is enough. If you change PullCue's configuration, restart PullCue.
+- **"Cannot be opened".** The page gives the reason, and [Troubleshooting](troubleshooting.md#postgres) says what to do about each reason. If you correct something in the database, loading the page again is enough. If you change PullCue's configuration, restart PullCue. If you cannot solve it, you can [give up the move](#giving-up-the-move).
 
 **On a new install, you have finished with this page.** Carry on with the install, by creating the [GitHub App](github-app.md) and the [Slack App](slack-app.md).
 
@@ -471,7 +488,7 @@ If you see something else:
 
 Without the setup token, PullCue leaves setup mode at its next restart and starts work on Postgres. Remove the token only when the second run in step 5 copied 0 records and gave no error, because from then on PullCue works with what is in the database.
 
-Remove the token from where you set it in step 4. If that was a secret manager, delete it there, and not in `secrets.env`.
+Remove the token from where you set it in step 3. If that was a secret manager, delete it there, and not in `secrets.env`.
 
 <!-- tabs -->
 - **Package.** Delete the `PULLCUE_SETUP_TOKEN` line from `/etc/pullcue/secrets.env`, then run `sudo systemctl restart pullcue`.
@@ -488,7 +505,7 @@ Remove the token from where you set it in step 4. If that was a secret manager, 
     enabled: false
   ```
 
-  If you added `pullcue-setup` to `secretNames` in step 4, take it out again.
+  If you added `pullcue-setup` to `secretNames` in step 3, take it out again.
 
   Then delete the setup token and apply the values, which restarts PullCue:
 
@@ -502,7 +519,19 @@ Remove the token from where you set it in step 4. If that was a secret manager, 
 
 To check that PullCue works, [read its log](verify.md#2-read-the-log), which has the same lines as after the install. If PullCue cannot use the database, it exits, and the log says why. When the log has those lines, type `/pullcue list` in a channel that has notifications set up, and check that they are all there.
 
+## Giving up the move
+
+Until step 6, all your data is still in `pullcue.db`, so you can return to the file at any time. Do not delete the file or its volume, because it can be the only complete copy of your data.
+
+1. Remove `PULLCUE_STORE_URL` and every variable that starts with `PULLCUE_POSTGRES_`. PullCue does not start with one of those when its data is in the file. The password is in `secrets.env` or in your secret manager. On Kubernetes, take `pullcue-postgres` out of `secretNames`.
+2. Remove the setup token from where you set it in step 3. On Kubernetes, run `kubectl -n pullcue delete secret pullcue-setup`.
+3. Restart PullCue, as in step 4.
+
+PullCue then works from the file as before, and [catches up](maintenance.md#stopping-and-restarting) on what it missed.
+
 ## Moving back to the built-in file
+
+This is for a PullCue that has worked from Postgres, after step 6. If you have not finished step 6, [give up the move](#giving-up-the-move) instead, because step 1 below deletes the old file.
 
 The same steps move the data from Postgres to the file, with the copy in the other direction. PullCue stays on Postgres, in setup mode, until the copy has been checked.
 
@@ -516,10 +545,10 @@ The same steps move the data from Postgres to the file, with the copy in the oth
 
    <!-- /tabs -->
 
-2. **Restart PullCue in setup mode,** as in [Restart in setup mode and check the database](#4-restart-in-setup-mode-and-check-the-database). For a container, the old one is already removed, so run only the `docker run` command, with `-v pullcue-data:/data` in it again.
+2. **Restart PullCue in setup mode.** Set a setup token, as at the start of [step 3](#3-give-pullcue-a-setup-token-the-address-and-the-sign-in), and restart as in [step 4](#4-restart-in-setup-mode-and-check-the-database). For a container, the old one is already removed, so run only the `docker run` command, with `-v pullcue-data:/data` in it again.
 3. **Copy the data and check the copy,** as in [Copy the data](#5-copy-the-data), with the addresses after `--from` and `--to` swapped.
 4. **Remove the setup token,** as in [Remove the setup token](#6-remove-the-setup-token), with two differences:
-   - Before the same restart, remove `PULLCUE_STORE_URL` too, so that PullCue starts on the file, and every variable that starts with `PULLCUE_POSTGRES_`. PullCue does not start with one of those when its data is in the file.
+   - Before the same restart, remove the address and the sign-in too, as in step 1 of [Giving up the move](#giving-up-the-move), so that PullCue starts on the file.
    - Keep the volume, which that step says to drop, because it holds your data from here on. For a container, keep the `-v` option for `/data`. On Kubernetes, leave `persistence.enabled` as `true`.
 
 ## Backing up

@@ -70,17 +70,30 @@ If PullCue [signs in to Postgres with a password](datastore-postgres.md#with-a-p
 
 ### The certificate of a Cloud SQL instance
 
-The certificate that `sslrootcert` names is the one of the instance's certificate authority (CA). Google tells you before it expires, and you then rotate it. PullCue needs the new certificate before the rotation, and reads the file only when it starts:
+The certificate that `sslrootcert` names is the one of the instance's certificate authority (CA). These steps are for an instance with a CA of its own, which is the default. About three months before the certificate expires, Google adds a new one to the instance and sends the project's owners an email, and you then rotate it. PullCue needs the new certificate before the rotation, and so does every other program that checks this instance's certificate.
 
-1. Create the new CA for the instance, and save the certificates of the old and the new one in one file. These commands are for an instance with a CA of its own, which is the default:
+1. Find out whether the instance has the new certificate already. The first command lists its certificates, and the second gives the fingerprint of the one in use. The new one is in the list if one was created later than the one in use:
+
+   ```sh
+   gcloud sql ssl server-ca-certs list --instance=my-instance
+   gcloud sql instances describe my-instance \
+     --format='value(serverCaCert.sha1Fingerprint)'
+   ```
+
+2. **Only if there is no new one,** create it. If there is one, this command replaces it, and programs that were given the first one cannot connect after the rotation:
 
    ```sh
    gcloud sql ssl server-ca-certs create --instance=my-instance
+   ```
+
+3. Save the old and the new certificate in one file:
+
+   ```sh
    gcloud sql ssl server-ca-certs list --instance=my-instance \
      --format='value(cert)' > postgres-ca.pem
    ```
 
-2. Put the file in the place of the old one, and restart PullCue. On Kubernetes, that is the ConfigMap `pullcue-postgres-ca`:
+4. Put the file in the place of the old one, and restart PullCue, which reads it only when it starts. Give the file to the other programs too. On Kubernetes, that is the ConfigMap `pullcue-postgres-ca`:
 
    ```sh
    kubectl -n pullcue create configmap pullcue-postgres-ca \
@@ -89,13 +102,15 @@ The certificate that `sslrootcert` names is the one of the instance's certificat
    kubectl -n pullcue rollout restart deployment/pullcue
    ```
 
-3. Complete the rotation:
+5. Complete the rotation:
 
    ```sh
    gcloud sql ssl server-ca-certs rotate --instance=my-instance
    ```
 
-For an instance with a shared CA, [Google's page](https://cloud.google.com/sql/docs/postgres/manage-ssl-instance) has the commands that differ.
+   If a program cannot connect afterwards, `gcloud sql ssl server-ca-certs rollback --instance=my-instance` brings the old certificate back, until it expires.
+
+With a shared CA, PullCue's file stays as it is when the instance's certificate is rotated, which is once a year, because the CA that the file names does not change. [Google's page](https://cloud.google.com/sql/docs/postgres/manage-ssl-instance) says how to rotate that certificate.
 
 ## Changing the address
 

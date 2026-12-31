@@ -58,7 +58,7 @@ No. Its Slack App has no permission to read messages. It can post, add reactions
 
 ### Does PullCue Core send anything to the people who make it?
 
-No. PullCue connects to GitHub, to Slack and to your data store, and to nothing else. If the data store is in Google Cloud, PullCue also gets the token that it signs in with from Google. The icons in its Slack messages are images at pullcue.dev, which Slack loads. See [What PullCue connects to](security.md#what-pullcue-connects-to).
+No. PullCue connects to GitHub, to Slack and to your data store, and to nothing else. If PullCue signs in to the data store as a Google service account, it also gets the token for that from Google. The icons in its Slack messages are images at pullcue.dev, which Slack loads. See [What PullCue connects to](security.md#what-pullcue-connects-to).
 
 ### What does PullCue store?
 
