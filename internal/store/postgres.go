@@ -629,24 +629,34 @@ func (p *Postgres) checkRights(ctx context.Context, c *pgxpool.Conn, t postgresT
 	return nil
 }
 
-// connectFailure leaves out of err the attempts that reached nothing, if another
-// attempt got further. The driver tries each address of a name in turn, such as
-// ::1 and 127.0.0.1 for localhost, and gives the errors of them all.
+// connectFailure leaves out of err the attempts that say less than another one. The
+// driver tries each address of a name in turn, such as ::1 and 127.0.0.1 for
+// localhost, and gives the errors of them all. An attempt that got an answer says
+// most. After it comes one that ran out of time, although with a short
+// connect_timeout it may not have connected either, and then one that could not
+// connect.
 func connectFailure(err error) error {
 	attempts, ok := err.(interface{ Unwrap() []error })
 	if !ok {
 		return err
 	}
-	var further []error
+	var answered, late []error
 	for _, attempt := range attempts.Unwrap() {
-		if dial, ok := errors.AsType[*net.OpError](attempt); !ok || dial.Op != "dial" {
-			further = append(further, attempt)
+		dial, isNet := errors.AsType[*net.OpError](attempt)
+		switch {
+		case errors.Is(attempt, context.DeadlineExceeded):
+			late = append(late, attempt)
+		case !isNet || dial.Op != "dial":
+			answered = append(answered, attempt)
 		}
 	}
-	if len(further) == 0 {
-		return err
+	switch {
+	case len(answered) > 0:
+		return errors.Join(answered...)
+	case len(late) > 0:
+		return errors.Join(late...)
 	}
-	return errors.Join(further...)
+	return err
 }
 
 // explain gives the reason why a connection could not be opened, in words that

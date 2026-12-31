@@ -1160,9 +1160,14 @@ func TestPostgresSilentServer(t *testing.T) {
 }
 
 // A name can have several addresses, and the message is about the one where
-// something answered. The server here refuses encryption, at 127.0.0.1 alone.
+// something answered. The server here refuses encryption, at 127.0.0.2 alone. At
+// ::1 the connection is refused, and at 127.0.0.1 it runs out of time.
 func TestPostgresAddressThatAnswered(t *testing.T) {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	_, port, err := net.SplitHostPort(fullAddress(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.Listen("tcp", "127.0.0.2:"+port)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1178,24 +1183,30 @@ func TestPostgresAddressThatAnswered(t *testing.T) {
 			_ = c.Close()
 		}
 	}()
-	_, port, err := net.SplitHostPort(l.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, addresses := range [][]string{{"::1", "127.0.0.1"}, {"127.0.0.1", "::1"}} {
-		cfg, err := pgconn.ParseConfig("postgres://u@localhost:" + port + "/db?sslmode=require")
+	const noTLS, late = "server refused TLS connection", "did not answer in time"
+	for _, tt := range []struct {
+		addresses []string
+		want      string
+	}{
+		{[]string{"::1", "127.0.0.2"}, noTLS},
+		{[]string{"127.0.0.2", "::1"}, noTLS},
+		{[]string{"127.0.0.1", "127.0.0.2"}, noTLS},
+		{[]string{"127.0.0.2", "127.0.0.1"}, noTLS},
+		{[]string{"::1", "127.0.0.1"}, late},
+	} {
+		cfg, err := pgconn.ParseConfig("postgres://u@localhost:" + port + "/db?sslmode=require&connect_timeout=1")
 		if err != nil {
 			t.Fatal(err)
 		}
-		cfg.LookupFunc = func(context.Context, string) ([]string, error) { return addresses, nil }
+		cfg.LookupFunc = func(context.Context, string) ([]string, error) { return tt.addresses, nil }
 		_, err = pgconn.ConnectConfig(context.Background(), cfg)
-		if err == nil || !strings.Contains(err.Error(), "dial") {
-			t.Fatalf("%v: %v, want an address that cannot be reached", addresses, err)
+		if err == nil || strings.Count(err.Error(), "\n") < 2 {
+			t.Fatalf("%v: %v, want the errors of two attempts", tt.addresses, err)
 		}
 		p := &Postgres{addr: postgresAddress{host: "localhost:" + port}}
 		err = p.explain(err)
-		if want := "server refused TLS connection"; !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "dial") {
-			t.Errorf("%v: %v, want only %q", addresses, err, want)
+		if !strings.Contains(err.Error(), tt.want) || strings.Contains(err.Error(), "dial") || tt.want == noTLS && strings.Contains(err.Error(), "deadline") {
+			t.Errorf("%v: %v, want only %q", tt.addresses, err, tt.want)
 		}
 	}
 }
