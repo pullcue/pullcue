@@ -113,7 +113,9 @@ Do not run `helm upgrade` yet. Step 4 applies these values together with its own
 
 ### On a Compute Engine VM
 
-A VM acts as the service account it runs as, so make that PullCue's service account. Google allows the change only while the VM is stopped, which stops PullCue too:
+A VM acts as the service account it runs as, so make that PullCue's service account. Google allows the change only while the VM is stopped, which stops PullCue too.
+
+**If people and GitHub reach PullCue at the VM's own external IP address, reserve that address first.** Otherwise the VM has a new one when it starts again, and PullCue's DNS record leads nowhere. Google says [how to make the address static](https://cloud.google.com/compute/docs/ip-addresses/configure-static-external-ip-address). Then run:
 
 ```sh
 gcloud compute instances stop my-vm --zone=europe-west2-a
@@ -269,7 +271,7 @@ Otherwise, the page's section "Data store" says one of three things:
 
 - **"Working", and it names your Google Cloud project.** PullCue can read and write the database. Go on to step 5.
 - **"Working", and it names a file.** PullCue does not have the new `PULLCUE_STORE_URL`. Check where you set it, and restart PullCue.
-- **"Cannot be opened".** The page gives the reason, and [Troubleshooting](troubleshooting.md#firestore) says what to do about each reason. If you correct something in Google Cloud, loading the page again is enough. If you change PullCue's configuration, restart PullCue.
+- **"Cannot be opened".** The page gives the reason, and [Troubleshooting](troubleshooting.md#firestore) says what to do about each reason. If you correct something in Google Cloud, loading the page again is enough. If you change PullCue's configuration, restart PullCue. If you cannot solve it, you can [give up the move](#giving-up-the-move).
 
 **On a new install, you have finished with this page.** Carry on with the install, by creating the [GitHub App](github-app.md) and the [Slack App](slack-app.md).
 
@@ -314,8 +316,10 @@ Run the command for the way you run PullCue. If you named the database in step 1
 When the copy is done, the command prints how many records it copied, for example:
 
 ```
-copied 112 records; 0 were already there
+copied 111 records; 1 were already there
 ```
+
+The one that was there already is a record that PullCue writes when it first opens a database.
 
 **Then run the same command a second time, to check the copy.** The command copies only the records that the database does not have yet. If the first run copied everything, the second run copies nothing and finds every record there:
 
@@ -365,7 +369,19 @@ Remove the token from where you set it in step 4. If that was a secret manager, 
 
 To check that PullCue works, [read its log](verify.md#2-read-the-log), which has the same lines as after the install. If PullCue cannot use the database, it exits, and the log says why. When the log has those lines, type `/pullcue list` in a channel that has notifications set up, and check that they are all there.
 
+## Giving up the move
+
+Until step 6, all your data is still in `pullcue.db`, so you can return to the file at any time. Do not delete the file or its volume, because it can be the only complete copy of your data.
+
+1. Remove `PULLCUE_STORE_URL`, and `PULLCUE_FIRESTORE_CREDENTIALS_FILE` if you set it.
+2. Remove the setup token from where you set it in step 4. On Kubernetes, run `kubectl -n pullcue delete secret pullcue-setup`.
+3. Restart PullCue. A container has to be [re-created](container.md#changing-the-configuration-later), with the `-v` option for `/data`. On Kubernetes, run `helm upgrade` as in step 4, with `persistence.enabled` as it was.
+
+PullCue then works from the file as before, and [catches up](maintenance.md#stopping-and-restarting) on what it missed.
+
 ## Moving back to the built-in file
+
+This is for a PullCue that has worked from Firestore, after step 6. If you have not finished step 6, [give up the move](#giving-up-the-move) instead, because step 1 below deletes the old file.
 
 The same steps move the data from Firestore to the file, with the copy in the other direction. PullCue stays on Firestore, in setup mode, until the copy has been checked.
 
