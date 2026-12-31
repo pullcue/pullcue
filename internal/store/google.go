@@ -157,11 +157,16 @@ func googleTokenFetcher(path, variable, scope string, timeout time.Duration) (to
 			creds, err = google.FindDefaultCredentials(ctx, scope)
 		}
 		if err != nil {
-			return nil, tokenProblem(err, last, path, variable)
+			return nil, tokenProblem(err, last, path, variable, false)
+		}
+		// The google package takes the file of an OAuth client, and panics when it is
+		// asked for a token with it.
+		if _, err := google.ConfigFromJSON(creds.JSON); err == nil {
+			return nil, tokenProblem(errors.New("the file of an OAuth client"), last, path, variable, false)
 		}
 		t, err := creds.TokenSource.Token()
 		if err != nil {
-			return nil, tokenProblem(err, last, path, variable)
+			return nil, tokenProblem(err, last, path, variable, creds.JSON == nil)
 		}
 		if t.AccessToken == "" {
 			return nil, errors.New("the answer to the request has no token in it")
@@ -179,14 +184,20 @@ type lastRequest struct {
 	host   string
 	status int
 	err    error
+	// proxied is set if the request failed and was to go through a proxy.
+	proxied bool
 }
 
 func (l *lastRequest) RoundTrip(r *http.Request) (*http.Response, error) {
 	resp, err := l.next.RoundTrip(r)
-	l.host, l.status, l.err = r.URL.Host, 0, err
+	l.host, l.status, l.err, l.proxied = r.URL.Host, 0, err, false
 	if err == nil {
 		l.status = resp.StatusCode
-	} else if deadline, ok := r.Context().Deadline(); ok && !time.Now().Before(deadline) {
+		return resp, nil
+	}
+	proxy, _ := http.ProxyFromEnvironment(r)
+	l.proxied = proxy != nil
+	if deadline, ok := r.Context().Deadline(); ok && !time.Now().Before(deadline) {
 		// The client ends a request in two ways at once when its time is up, and the
 		// error of one of them does not say why.
 		l.err = context.DeadlineExceeded
@@ -204,36 +215,45 @@ var (
 // tokenProblem says why there is no token. The texts of Google's packages can
 // hold the body of an answer, so it passes none of them on, and says only what it
 // knows to be safe. path is the credentials file that variable names, or empty.
-func tokenProblem(err error, last *lastRequest, path, variable string) error {
+// machine is set if the metadata server of the machine was asked.
+func tokenProblem(err error, last *lastRequest, path, variable string, machine bool) error {
 	switch {
+	case last.host == "":
+		// No request was made with a credentials file, or the file has an address
+		// without a host.
 	case last.err != nil:
-		return fmt.Errorf("the token service %s %s", last.host, networkProblem(last.err))
+		return fmt.Errorf("the token service %s %s", last.host, networkProblem(last.err, last.proxied))
 	case last.status == http.StatusForbidden:
-		return fmt.Errorf("the token service %s answered 403%s: if the credentials impersonate a service account, check that they have the role roles/iam.serviceAccountTokenCreator on it", last.host, tokenErrorCode(err))
-	case last.status != 0 && last.status/100 != 2:
+		return fmt.Errorf("the token service %s answered 403%s: if the credentials impersonate a service account, check that they have the role roles/iam.serviceAccountTokenCreator on it, or roles/iam.workloadIdentityUser with workload identity federation", last.host, tokenErrorCode(err))
+	case last.status/100 != 2:
 		return fmt.Errorf("the token service %s answered %d%s: check that the credentials are still valid, and the clock of the machine that PullCue runs on", last.host, last.status, tokenErrorCode(err))
-	case last.status != 0:
+	default:
 		return fmt.Errorf("the answer of the token service %s cannot be read", last.host)
 	}
-	// No request was made with a credentials file, so a fault in one is in the file
-	// or in what it names.
-	const unusable = "the Google credentials file %s, named by %s, cannot be used: check that the file is complete, with its private key or refresh token, and that any file it names exists"
-	if path != "" {
-		return fmt.Errorf(unusable, path, variable)
+	text := err.Error()
+	if machine {
+		if m := metadataStatus.FindStringSubmatch(text); m != nil {
+			advice := ""
+			if m[1] == "403" {
+				advice = ": on GKE, check that the Kubernetes service account of PullCue has the role roles/iam.workloadIdentityUser on the Google service account"
+			}
+			return fmt.Errorf("the metadata server of the machine answered %s%s", m[1], advice)
+		}
+		if strings.HasPrefix(text, metadataMissing) {
+			return errors.New("the metadata server of the machine has no service account for PullCue")
+		}
+		if request, ok := errors.AsType[*url.Error](err); ok {
+			return fmt.Errorf("the metadata server of the machine %s", networkProblem(request.Err, false))
+		}
+		return errors.New("the answer of the metadata server of the machine cannot be read")
 	}
 	const standard = "GOOGLE_APPLICATION_CREDENTIALS"
-	if found := os.Getenv(standard); found != "" {
-		return fmt.Errorf(unusable, found, standard)
+	named := variable
+	if path == "" {
+		path, named = os.Getenv(standard), standard
 	}
-	text := err.Error()
-	if m := metadataStatus.FindStringSubmatch(text); m != nil {
-		return fmt.Errorf("the metadata server of the machine answered %s: on GKE, check that the Kubernetes service account of PullCue has the role roles/iam.workloadIdentityUser on the Google service account", m[1])
-	}
-	if strings.HasPrefix(text, metadataMissing) {
-		return errors.New("the metadata server of the machine has no service account for PullCue")
-	}
-	if request, ok := errors.AsType[*url.Error](err); ok {
-		return fmt.Errorf("the metadata server of the machine %s", networkProblem(request.Err))
+	if path != "" {
+		return fmt.Errorf("the Google credentials file %s, named by %s, cannot be used: check that the file exists and is complete, with its private key or refresh token, and that any file it names exists", path, named)
 	}
 	if strings.HasPrefix(text, "google: could not find default credentials") {
 		return fmt.Errorf("PullCue looked for %s, then %s and the well-known file of gcloud, then the identity of the machine on Google Cloud, and found none", variable, standard)
@@ -241,21 +261,27 @@ func tokenProblem(err error, last *lastRequest, path, variable string) error {
 	return errors.New("the well-known credentials file of gcloud, application_default_credentials.json, cannot be used: make it again with gcloud auth application-default login, or remove it")
 }
 
-// networkProblem says how a request failed that got no answer.
-func networkProblem(err error) string {
-	if op, ok := errors.AsType[*net.OpError](err); ok {
-		switch op.Op {
-		case "dial":
-			return "cannot be reached: " + op.Error()
-		case "proxyconnect":
-			return "cannot be reached, because the proxy that HTTPS_PROXY names does not work: " + op.Error()
-		}
+// networkProblem says how a request failed that got no answer. proxied is set if
+// it was to go through a proxy, whose address is not shown.
+func networkProblem(err error, proxied bool) string {
+	through := ""
+	if proxied {
+		through = " through the proxy that HTTPS_PROXY names"
 	}
-	if cause := certificateError(err); cause != nil {
+	op, isOp := errors.AsType[*net.OpError](err)
+	// The certificate can be the one of the proxy itself.
+	ofProxy := isOp && op.Op == "proxyconnect"
+	if cause := certificateError(err); cause != nil && !ofProxy {
 		return "has a certificate that was refused: " + cause.Error()
 	}
 	if t, ok := errors.AsType[net.Error](err); ok && t.Timeout() {
-		return "did not answer in time"
+		return "did not answer in time" + through
+	}
+	if proxied {
+		return "cannot be reached" + through + ": check that the proxy works and lets PullCue through"
+	}
+	if isOp && op.Op == "dial" {
+		return "cannot be reached: " + op.Error()
 	}
 	return "ended the connection without an answer"
 }

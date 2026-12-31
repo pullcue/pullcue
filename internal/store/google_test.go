@@ -7,8 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/url"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -89,25 +87,8 @@ func TestPostgresTokenFailure(t *testing.T) {
 func TestPostgresTokenNoCredentials(t *testing.T) {
 	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "")
 	err := errors.New("google: could not find default credentials. See https://cloud.google.com/docs for more information")
-	got := tokenProblem(err, &lastRequest{}, "", postgresCredentialsVariable).Error()
+	got := tokenProblem(err, &lastRequest{}, "", postgresCredentialsVariable, false).Error()
 	if !strings.Contains(got, "PullCue looked for PULLCUE_POSTGRES_GOOGLE_CREDENTIALS_FILE, then GOOGLE_APPLICATION_CREDENTIALS") {
-		t.Errorf("%q", got)
-	}
-}
-
-// With a proxy that is down, the proxy is named and not the token service alone.
-func TestPostgresTokenProxyDown(t *testing.T) {
-	transport := &http.Transport{Proxy: http.ProxyURL(&url.URL{Scheme: "http", User: url.UserPassword("u", "hunter2"), Host: "127.0.0.1:1"})}
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://token.invalid/", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp, err := transport.RoundTrip(req)
-	if err == nil {
-		_ = resp.Body.Close()
-		t.Fatal("the request was answered")
-	}
-	if got := networkProblem(err); !strings.Contains(got, "the proxy that HTTPS_PROXY names does not work") || strings.Contains(got, "hunter2") {
 		t.Errorf("%q", got)
 	}
 }

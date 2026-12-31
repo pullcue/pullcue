@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -273,7 +274,7 @@ func TestPostgresGoogleTokenFails(t *testing.T) {
 	}{
 		"refused":      {answer(400, `{"error":"invalid_grant","error_description":"`+secret+`"}`), "answered 400, invalid_grant: check that the credentials are still valid"},
 		"unknown code": {answer(401, `{"error":"`+secret+`"}`), "answered 401: check"},
-		"forbidden":    {answer(403, `{"error":{"message":"`+secret+`"}}`), "answered 403: if the credentials impersonate a service account, check that they have the role roles/iam.serviceAccountTokenCreator"},
+		"forbidden":    {answer(403, `{"error":{"message":"`+secret+`"}}`), "answered 403: if the credentials impersonate a service account, check that they have the role roles/iam.serviceAccountTokenCreator on it, or roles/iam.workloadIdentityUser with workload identity federation"},
 		"error page":   {answer(500, secret), "answered 500: check"},
 		"not JSON":     {answer(200, secret), "cannot be read"},
 		"wrong types":  {answer(200, `{"access_token":["`+secret+`"]}`), "cannot be read"},
@@ -343,6 +344,7 @@ func TestPostgresGoogleCredentialsFileRefused(t *testing.T) {
 		"key an object":   `{"type":"service_account","private_key":{"hunter2":"hunter2"}}`,
 		"key a list":      `{"type":"service_account","private_key":["hunter2"]}`,
 		"key no PEM":      `{"type":"service_account","private_key":"hunter2","token_uri":"http://127.0.0.1:1"}`,
+		"no scheme":       `{"type":"authorized_user","client_id":"hunter2","refresh_token":"hunter2","token_uri":"127.0.0.1/hunter2"}`,
 		"no key":          `{"type":"service_account","token_uri":"http://127.0.0.1:1"}`,
 		"no refresh":      `{"type":"authorized_user","client_id":"hunter2","client_secret":"hunter2"}`,
 		"no subject file": `{"type":"external_account","audience":"hunter2","subject_token_type":"urn:ietf:params:oauth:token-type:jwt","token_url":"http://127.0.0.1:1","credential_source":{"file":"/missing/hunter2"}}`,
@@ -386,7 +388,7 @@ func TestPostgresGoogleDiscovery(t *testing.T) {
 	}
 	const got = "the Postgres server 127.0.0.1:1 cannot be reached"
 
-	const unusable = "named by GOOGLE_APPLICATION_CREDENTIALS, cannot be used: check that the file is complete"
+	const unusable = "named by GOOGLE_APPLICATION_CREDENTIALS, cannot be used: check that the file exists and is complete"
 	if msg := open(); !strings.Contains(msg, "missing.json, "+unusable) {
 		t.Errorf("with a missing file: %s", msg)
 	}
@@ -397,6 +399,14 @@ func TestPostgresGoogleDiscovery(t *testing.T) {
 	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", bad)
 	if msg := open(); !strings.Contains(msg, bad+", "+unusable) || strings.Contains(msg, "hunter2") {
 		t.Errorf("with a bad key: %s", msg)
+	}
+	// The google package panics when it is asked for a token with this file.
+	client := []byte(`{"installed":{"client_id":"hunter2","client_secret":"hunter2","redirect_uris":["http://localhost"]}}`)
+	if err := os.WriteFile(bad, client, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if msg := open(); !strings.Contains(msg, bad+", "+unusable) || strings.Contains(msg, "hunter2") {
+		t.Errorf("with the file of an OAuth client: %s", msg)
 	}
 	service := newTokenService(t)
 	file, _ := serviceAccountFile(t, service.URL)
@@ -410,38 +420,48 @@ func TestPostgresGoogleDiscovery(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(wellKnown), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(wellKnown, []byte("hunter2"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if msg := open(); !strings.Contains(msg, "the well-known credentials file of gcloud") || strings.Contains(msg, "hunter2") {
-		t.Errorf("with a broken file of gcloud: %s", msg)
+	for _, contents := range [][]byte{[]byte("hunter2"), client} {
+		if err := os.WriteFile(wellKnown, contents, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if msg := open(); !strings.Contains(msg, "the well-known credentials file of gcloud") || strings.Contains(msg, "hunter2") {
+			t.Errorf("with gcloud's file as %s: %s", contents, msg)
+		}
 	}
 	if err := os.Remove(wellKnown); err != nil {
 		t.Fatal(err)
 	}
 
-	status := http.StatusOK
+	status, body := http.StatusOK, ""
 	var asked []string
 	metadata := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/token") {
 			asked = append(asked, r.URL.Query().Get("scopes"))
 		}
 		w.WriteHeader(status)
-		_, _ = io.WriteString(w, `{"access_token":"ya29.hunter2","token_type":"Bearer","expires_in":3600}`)
+		_, _ = io.WriteString(w, body)
 	}))
 	defer metadata.Close()
 	t.Setenv("GCE_METADATA_HOST", strings.TrimPrefix(metadata.URL, "http://"))
-	for code, want := range map[int]string{
-		http.StatusOK:        got,
-		http.StatusNotFound:  "the metadata server of the machine has no service account for PullCue",
-		http.StatusForbidden: "the metadata server of the machine answered 403: on GKE, check that the Kubernetes service account of PullCue has the role roles/iam.workloadIdentityUser",
+	const token = `{"access_token":"ya29.hunter2","token_type":"Bearer","expires_in":3600}`
+	for _, tt := range []struct {
+		status           int
+		body, want, omit string
+	}{
+		{status: 200, body: token, want: got},
+		{status: 404, body: "hunter2", want: "the metadata server of the machine has no service account for PullCue"},
+		{status: 403, body: "hunter2", want: "the metadata server of the machine answered 403: on GKE, check that the Kubernetes service account of PullCue has the role roles/iam.workloadIdentityUser"},
+		{status: 401, body: "hunter2", want: "the metadata server of the machine answered 401", omit: "GKE"},
+		{status: 200, body: `{"access_token":"ya29.hunter2","expires_in":0}`, want: "the answer of the metadata server of the machine cannot be read"},
+		{status: 200, body: "<html>hunter2</html>", want: "the answer of the metadata server of the machine cannot be read"},
+		{status: 200, body: token[:30], want: "the answer of the metadata server of the machine cannot be read"},
 	} {
-		status = code
-		if msg := open(); !strings.Contains(msg, want) || strings.Contains(msg, "hunter2") {
-			t.Errorf("with a metadata server that answers %d: %s", code, msg)
+		status, body = tt.status, tt.body
+		if msg := open(); !strings.Contains(msg, tt.want) || strings.Contains(msg, "hunter2") || tt.omit != "" && strings.Contains(msg, tt.omit) {
+			t.Errorf("with a metadata server that answers %d with %s: %s", tt.status, tt.body, msg)
 		}
 	}
-	if len(asked) != 3 || asked[0] != postgresTokenScope {
+	if len(asked) != 7 || asked[0] != postgresTokenScope {
 		t.Errorf("the metadata server was asked for tokens of %q", asked)
 	}
 
@@ -471,15 +491,59 @@ func TestPostgresGoogleTokenCertificate(t *testing.T) {
 	}
 }
 
+// With a proxy that is down or refuses, the proxy is named. Go reads the variables
+// of proxies once in each process, and uses none for 127.0.0.1, so the store is
+// opened in a process of its own.
+func TestPostgresGoogleTokenProxy(t *testing.T) {
+	const variable = "PULLCUE_TEST_PROXY_CREDENTIALS"
+	if file := os.Getenv(variable); file != "" {
+		_, err := openPostgres(context.Background(), "postgres://u@127.0.0.1:1/db?sslmode=verify-full", Options{PostgresGoogleIAM: true, PostgresGoogleCredentialsFile: file})
+		fmt.Printf("opened: %v\n", err)
+		return
+	}
+	file, _ := serviceAccountFile(t, "https://token.invalid/token")
+	for _, status := range []int{http.StatusForbidden, http.StatusProxyAuthRequired, http.StatusBadGateway, 0} {
+		proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
+		if status == 0 {
+			proxy.Close()
+		}
+		address := strings.TrimPrefix(proxy.URL, "http://")
+		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestPostgresGoogleTokenProxy$")
+		cmd.Env = append(os.Environ(), variable+"="+file, "HTTPS_PROXY=http://user:hunter2@"+address, "NO_PROXY=")
+		out, err := cmd.CombinedOutput()
+		proxy.Close()
+		if err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		text := string(out)
+		if !strings.Contains(text, "the token service token.invalid cannot be reached through the proxy that HTTPS_PROXY names: check that the proxy works") ||
+			strings.Contains(text, "hunter2") || strings.Contains(text, address) {
+			t.Errorf("with a proxy that answers %d: %s", status, text)
+		}
+	}
+}
+
 // While PullCue runs, an operation can give up before the request for a token
 // does. The log then says why there is no connection, once in 5 minutes.
 func TestPostgresGoogleTokenWarning(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var log bytes.Buffer
 		fail := errors.New("a reason")
-		tokens := newGoogleTokens(func() (*oauth2.Token, error) { return nil, fail })
+		tokens := newGoogleTokens(func() (*oauth2.Token, error) {
+			// The token is at its end at once, so each call asks for another.
+			return &oauth2.Token{AccessToken: "token", Expiry: time.Now()}, fail
+		})
 		hook := tokenAsPassword(tokens, "somebody", slog.New(slog.NewTextHandler(&log, nil)), "db.example.com")
 		c := &pgx.ConnConfig{Config: pgconn.Config{ConnectTimeout: time.Second}}
+		if err := hook(t.Context(), c); !errors.Is(err, fail) || log.Len() > 0 {
+			t.Errorf("before the first token: error %v, log %s", err, log.String())
+		}
+		reason := fail
+		fail = nil
+		if err := hook(t.Context(), c); err != nil || log.Len() > 0 {
+			t.Errorf("with a token: error %v, log %s", err, log.String())
+		}
+		fail = reason
 		for _, step := range []struct {
 			wait time.Duration
 			want int
@@ -547,10 +611,17 @@ func (w lineWriter) Write(b []byte) (int, error) {
 func TestPostgresGoogleTokenCanceled(t *testing.T) {
 	var log bytes.Buffer
 	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	tokens := newGoogleTokens(func() (*oauth2.Token, error) { return nil, ctx.Err() })
+	defer cancel()
+	tokens := newGoogleTokens(func() (*oauth2.Token, error) {
+		return &oauth2.Token{AccessToken: "token", Expiry: time.Now()}, ctx.Err()
+	})
 	hook := tokenAsPassword(tokens, "somebody", slog.New(slog.NewTextHandler(&log, nil)), "db")
-	if err := hook(ctx, &pgx.ConnConfig{Config: pgconn.Config{ConnectTimeout: time.Second}}); !errors.Is(err, context.Canceled) || log.Len() > 0 {
+	c := &pgx.ConnConfig{Config: pgconn.Config{ConnectTimeout: time.Second}}
+	if err := hook(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	if err := hook(ctx, c); !errors.Is(err, context.Canceled) || log.Len() > 0 {
 		t.Errorf("error %v, log %s", err, log.String())
 	}
 }

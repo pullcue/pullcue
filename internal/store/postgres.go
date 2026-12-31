@@ -301,17 +301,22 @@ func verifiesServer(c *pgx.ConnConfig) bool {
 // that is already open is left alone when its token ends, because Cloud SQL
 // leaves it open too. asked says who gives the tokens.
 //
-// The function also logs a failure, but not one after another. The operation that
-// waits for the connection can run out of time first, and its error then does not
-// say why.
+// The function also logs a failure, but not one after another, and only once there
+// has been a token: before that the store does not open, and gives the reason. The
+// operation that waits for a connection can run out of time first, and its error
+// then does not say why.
 func tokenAsPassword(tokens *googleTokens, asked string, log *slog.Logger, host string) func(context.Context, *pgx.ConnConfig) error {
 	var mu sync.Mutex
+	var had bool
 	var logged time.Time
 	return func(ctx context.Context, c *pgx.ConnConfig) error {
 		ctx, cancel := context.WithTimeout(ctx, c.ConnectTimeout)
 		defer cancel()
 		token, err := tokens.token(ctx)
+		mu.Lock()
+		defer mu.Unlock()
 		if err == nil {
+			had = true
 			c.Password = token
 			return nil
 		}
@@ -321,9 +326,7 @@ func tokenAsPassword(tokens *googleTokens, asked string, log *slog.Logger, host 
 		if errors.Is(err, context.DeadlineExceeded) {
 			err = fmt.Errorf("%s did not answer in time: check that PullCue can reach it", asked)
 		}
-		mu.Lock()
-		defer mu.Unlock()
-		if logged.IsZero() || time.Since(logged) >= postgresTokenWarning {
+		if had && (logged.IsZero() || time.Since(logged) >= postgresTokenWarning) {
 			logged = time.Now()
 			log.Warn("could not get a Google token to sign in to the Postgres server, so no new connection can be opened", "server", host, "err", err)
 		}
