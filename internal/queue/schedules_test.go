@@ -102,7 +102,7 @@ func TestSchedules(t *testing.T) {
 	sums := &sums{}
 	t.Run("run", func(t *testing.T) {
 		shards(t, *schedules, func(t *testing.T, seed uint64) bool {
-			problem, s := schedule(t, seed, whole)
+			problem, s := schedule(t, store.NewMemory(), seed, whole)
 			sums.add(s)
 			if problem != "" {
 				t.Errorf("schedule %d: %s\n%s", seed, problem, strings.Join(s.trace, "\n"))
@@ -130,7 +130,7 @@ func TestBrokenSchedules(t *testing.T) {
 					if failed.Load() > 0 && !*countBroken {
 						return false
 					}
-					problem, _ := schedule(t, seed, v.name)
+					problem, _ := schedule(t, store.NewMemory(), seed, v.name)
 					ran.Add(1)
 					if problem != "" {
 						failed.Add(1)
@@ -217,7 +217,7 @@ type send struct {
 type world struct {
 	rng    *rand.Rand
 	broken broken
-	s      *store.Memory
+	s      store.Store
 	start  time.Time
 
 	github  map[records.PRRef]int
@@ -350,7 +350,7 @@ func (w *world) note(format string, args ...any) {
 
 // steps is the store as an actor sees it: each call is a step.
 type steps struct {
-	*store.Memory
+	store.Store
 	a *actor
 	// unwritten counts the leases that a broken worker does not write.
 	unwritten int
@@ -365,7 +365,7 @@ func (s *steps) Get(ctx context.Context, key string) (store.Record, error) {
 	if fails, _ := s.a.fails(); fails {
 		return store.Record{}, errStore
 	}
-	r, err := s.Memory.Get(ctx, key)
+	r, err := s.Store.Get(ctx, key)
 	if err != nil || s.a.again != nil {
 		return r, err
 	}
@@ -400,11 +400,11 @@ func without(v json.RawMessage, fields ...string) json.RawMessage {
 }
 
 func (s *steps) Put(ctx context.Context, r store.Record) (store.Version, error) {
-	return s.write(ctx, "put", r, s.Memory.Put)
+	return s.write(ctx, "put", r, s.Store.Put)
 }
 
 func (s *steps) Create(ctx context.Context, r store.Record) (store.Version, error) {
-	return s.write(ctx, "create", r, s.Memory.Create)
+	return s.write(ctx, "create", r, s.Store.Create)
 }
 
 func (s *steps) write(ctx context.Context, how string, r store.Record, to func(context.Context, store.Record) (store.Version, error)) (store.Version, error) {
@@ -435,7 +435,7 @@ func (s *steps) write(ctx context.Context, how string, r store.Record, to func(c
 			v = store.Version(fmt.Sprint(s.unwritten))
 		case leaseWithoutVersion:
 			r.Version = ""
-			v, err = s.Memory.Put(ctx, r)
+			v, err = s.Store.Put(ctx, r)
 		default:
 			v, err = to(ctx, r)
 		}
@@ -461,11 +461,11 @@ func (s *steps) Delete(ctx context.Context, key string) error {
 	}
 	if fails, done := s.a.fails(); fails {
 		if done {
-			_ = s.Memory.Delete(ctx, key)
+			_ = s.Store.Delete(ctx, key)
 		}
 		return errStore
 	}
-	return s.Memory.Delete(ctx, key)
+	return s.Store.Delete(ctx, key)
 }
 
 func (s *steps) List(ctx context.Context, prefix string) ([]store.Record, error) {
@@ -475,7 +475,7 @@ func (s *steps) List(ctx context.Context, prefix string) ([]store.Record, error)
 	if fails, _ := s.a.fails(); fails {
 		return nil, errStore
 	}
-	out, err := s.Memory.List(ctx, prefix)
+	out, err := s.Store.List(ctx, prefix)
 	if s.a.w.broken == runSkipsFirst && s.a.again == nil && prefix != "queue/" && strings.HasPrefix(prefix, "queue/") && len(out) > 1 {
 		var first struct{ Happened time.Time }
 		if err := json.Unmarshal(out[0].Value, &first); err != nil {
@@ -681,7 +681,7 @@ func (w *world) startWorker(r *replica) {
 	ctx, cancel := context.WithCancel(context.Background())
 	a := w.actor("worker", cancel)
 	a.unsaved, a.posted = map[string]bool{}, map[string]records.PostState{}
-	db := records.New(&steps{Memory: w.s, a: a})
+	db := records.New(&steps{Store: w.s, a: a})
 	r.who = a
 	r.worker = NewWorker(Deps{Records: db, Deliveries: []Delivery{service{a: a, db: db}}, Name: a.name, Now: r.now, Log: slog.New(slog.DiscardHandler)})
 	r.worker.extra = func(most time.Duration) time.Duration { return most / 2 }
@@ -702,7 +702,7 @@ func (w *world) startPass(ref records.PRRef, r *replica, happened time.Time, aga
 	ctx, cancel := context.WithCancel(context.Background())
 	a := w.actor("pass", cancel)
 	a.again = again
-	db := records.New(&steps{Memory: w.s, a: a})
+	db := records.New(&steps{Store: w.s, a: a})
 	w.running.Go(func() {
 		defer cancel()
 		pr, err := w.pass(ctx, a, db, ref, r, happened)
@@ -843,18 +843,18 @@ type later struct {
 	what func()
 }
 
-// schedule runs one schedule, and returns what was wrong after it.
-func schedule(t *testing.T, seed uint64, b broken) (problem string, out *world) {
+// schedule runs one schedule over an empty store, and returns what was wrong after it.
+func schedule(t *testing.T, s store.Store, seed uint64, b broken) (problem string, out *world) {
 	synctest.Test(t, func(t *testing.T) {
-		out = newWorld(seed, b)
+		out = newWorld(s, seed, b)
 		problem = out.run()
 	})
 	return problem, out
 }
 
-func newWorld(seed uint64, b broken) *world {
+func newWorld(s store.Store, seed uint64, b broken) *world {
 	return &world{
-		rng: rand.New(rand.NewPCG(seed, 1)), broken: b, s: store.NewMemory(), start: time.Now(),
+		rng: rand.New(rand.NewPCG(seed, 1)), broken: b, s: s, start: time.Now(),
 		github: map[records.PRRef]int{}, authors: map[records.PRRef]records.GitHubUserID{},
 		arrived: make(chan struct{}, 1), committed: map[fact]int{}, holding: map[string][]*actor{}, excused: map[fact]bool{},
 		posts: map[string]records.PostState{}, refused: map[fact]bool{},

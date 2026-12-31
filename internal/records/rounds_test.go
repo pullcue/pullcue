@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pullcue/pullcue/internal/postgrestest"
 	"github.com/pullcue/pullcue/internal/store"
 )
 
@@ -44,6 +45,20 @@ func TestFirestoreRounds(t *testing.T) {
 	for _, tt := range roundsTests {
 		t.Run(tt.name, func(t *testing.T) {
 			s, err := store.Open(testCtx, fmt.Sprintf("firestore://rounds-%d", time.Now().UnixNano()), store.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = s.Close() })
+			tt.run(roundsFixture{t, s})
+		})
+	}
+}
+
+func TestPostgresRounds(t *testing.T) {
+	for _, tt := range roundsTests {
+		t.Run(tt.name, func(t *testing.T) {
+			db := postgrestest.New(t)
+			s, err := store.Open(testCtx, db.URL(db.User, ""), store.Options{PostgresPassword: db.Password})
 			if err != nil {
 				t.Fatal(err)
 			}

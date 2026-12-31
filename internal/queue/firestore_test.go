@@ -25,6 +25,10 @@ func openFirestore(t *testing.T) *outside {
 	s, err := store.Open(context.Background(), fmt.Sprintf("firestore://queue-%d", time.Now().UnixNano()), store.Options{})
 	must(t, err)
 	t.Cleanup(func() { _ = s.Close() })
+	return newOutside(t, s)
+}
+
+func newOutside(t *testing.T, s store.Store) *outside {
 	o := &outside{s: s, calls: make(chan func()), read: map[string]int{}}
 	// A connection that is kept open would hold up a bubble's clock for good, so
 	// every call is made by a goroutine outside it. The clock stands still while a
@@ -41,7 +45,7 @@ func openFirestore(t *testing.T) *outside {
 }
 
 // outside is a store whose calls are made outside the synctest bubble of its
-// caller. It counts the records that Firestore reads for them.
+// caller. It counts the records that a call reads, as Firestore does.
 type outside struct {
 	s     store.Store
 	calls chan func()
