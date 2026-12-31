@@ -59,6 +59,24 @@ func TestCredentialsFileRefused(t *testing.T) {
 	}
 }
 
+// The file of an OAuth client is not a credentials file, and Google's discovery
+// takes it all the same.
+func TestCredentialsClientFileRefused(t *testing.T) {
+	noGoogleCredentials(t)
+	for _, kind := range []string{"installed", "web"} {
+		path := filepath.Join(t.TempDir(), "client_secret.json")
+		client := `{"` + kind + `":{"client_id":"id","client_secret":"secret-looking","redirect_uris":["http://localhost"],"auth_uri":"http://127.0.0.1:1","token_uri":"http://127.0.0.1:1"}}`
+		if err := os.WriteFile(path, []byte(client), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", path)
+		_, err := Open(context.Background(), "firestore://p", Options{})
+		if err == nil || !strings.Contains(err.Error(), "found the file of an OAuth client") || strings.Contains(err.Error(), "secret-looking") {
+			t.Errorf("%s: %v", kind, err)
+		}
+	}
+}
+
 // fakeGoogle stands in for Google's token endpoint and for Firestore.
 type fakeGoogle struct {
 	mu         sync.Mutex
