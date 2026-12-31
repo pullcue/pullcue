@@ -131,7 +131,7 @@ Write `%40` for an `@` in the user's name. After a `?`, the address can have the
 | `sslmode` | How the connection is encrypted. `verify-full` encrypts it, and checks the server's certificate and that the certificate has the host's name. `verify-ca` leaves out the check of the name if `sslrootcert` is set, and checks the same as `verify-full` if it is not. `require` checks nothing if `sslrootcert` is not set, and the same as `verify-ca` if it is. `disable` turns encryption off. If you leave `sslmode` out, the connection is encrypted only if the server offers it. PullCue logs a warning when a connection to another machine is not encrypted |
 | `sslrootcert` | The path of the certificate of the CA that signed the server's certificate. If you leave it out, `verify-full` and `verify-ca` accept only a certificate from a CA that the system trusts |
 | `sslcert`, `sslkey` | The paths of a client certificate and its key, for a server that asks for one |
-| `connect_timeout` | How many seconds opening a connection can take. The default is 15 |
+| `connect_timeout` | How many seconds opening a connection can take, with the sign-in. The default is 15. If the server does not take the connection within 5, PullCue gives up sooner |
 | `options` | Settings for the connection, such as `-csearch_path%3Dapps`, which keeps the table in the schema `apps`. Write `%3D` for an `=` and `%20` for a space |
 | `application_name` | The name that Postgres shows for PullCue's connections |
 

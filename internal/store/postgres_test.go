@@ -28,6 +28,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -604,7 +605,7 @@ func TestPostgresCertificate(t *testing.T) {
 	const (
 		refused = "was refused: check that the file that sslrootcert names in PULLCUE_STORE_URL has the server's CA certificate"
 		name    = "is for another name: the host in PULLCUE_STORE_URL has to be a name in the certificate"
-		noCA    = "was refused: PULLCUE_STORE_URL names no CA certificate, so the certificate has to be for that host, from a CA that the system trusts. If the server has a CA of its own, set sslrootcert"
+		noCA    = "was refused, and PULLCUE_STORE_URL names no CA certificate: set sslrootcert to the path of the server's CA certificate"
 	)
 	for _, tt := range []struct{ host, params, want string }{
 		{"127.0.0.1", "sslmode=verify-ca&sslrootcert=" + ca, ""},
@@ -684,6 +685,7 @@ func TestPostgresCertificateExpired(t *testing.T) {
 func TestPostgresURL(t *testing.T) {
 	const form = "is not of the form postgres://<user>@<host>:<port>/<database>"
 	const password = "has a password in it: take it out. The password of the database user goes in PULLCUE_POSTGRES_PASSWORD"
+	const inName = "has a parameter in the name of the database: write a ? before the first"
 	const noValue = "has a parameter without a value, and PullCue accepts only sslmode"
 	for _, tt := range []struct {
 		url  string
@@ -696,6 +698,7 @@ func TestPostgresURL(t *testing.T) {
 		{"postgres://pullcue%40my-project.iam@10.20.0.5/pullcue?sslmode=verify-ca&sslrootcert=/etc/ca%2Bcerts/a+b.pem",
 			postgresAddress{user: "pullcue@my-project.iam", host: "10.20.0.5", database: "pullcue", params: map[string]string{"sslmode": "verify-ca", "sslrootcert": "/etc/ca+certs/a+b.pem"}}, ""},
 		{"postgres://u@abc.sql.goog./db", postgresAddress{user: "u", host: "abc.sql.goog.", database: "db"}, ""},
+		{"postgres://u@h/a=b", postgresAddress{user: "u", host: "h", database: "a=b"}, ""},
 
 		{"postgres://", postgresAddress{}, form},
 		{"postgres://h/db", postgresAddress{}, form},
@@ -722,6 +725,9 @@ func TestPostgresURL(t *testing.T) {
 		{"postgres://u@h/db;PASSWORD=hunter2", postgresAddress{}, password},
 		{"postgres://u@h/db password = hunter2", postgresAddress{}, password},
 		{"postgres://u@h/db%3Fpassword=hunter2", postgresAddress{}, password},
+		{"postgres://u@h/db&pwd=hunter2", postgresAddress{}, inName},
+		{"postgres://u@h/db%26pwd=hunter2", postgresAddress{}, inName},
+		{"postgres://u@h/db;pwd=hunter2?sslmode=disable", postgresAddress{}, inName},
 		{"postgres://u@h;password=hunter2/db", postgresAddress{}, password},
 		{"postgres://u@h/db?sslrootcert=/ca.pem;password%3Dhunter2", postgresAddress{}, password},
 
@@ -880,7 +886,7 @@ func TestPostgresPasswordNotShown(t *testing.T) {
 			"postgres://u:%s@h.invalid/db", "postgresql://u:%s@h.invalid:5432/db?sslmode=disable", "postgres://u@my.iam:%s@h.invalid/db", "postgres://u%%40my.iam:%s@h.invalid/db",
 			"postgres://:%s@h.invalid/db", "postgres://u:%s@h.invalid", "postgres://u:%s/db", "postgres://u:%s@", "postgres://u@h.invalid/db?password=%s",
 			"postgres://u@h.invalid/db?sslmode=disable&password=%s", "postgres://u@h.invalid/db?sslpassword=%s",
-			"postgres://u%%3A%s@h.invalid/db", "postgres://u@h.invalid/db&password=%s", "postgres://u@h.invalid/db;password=%s", "postgres://u@h.invalid/db password=%s",
+			"postgres://u%%3A%s@h.invalid/db", "postgres://u@h.invalid/db&password=%s", "postgres://u@h.invalid/db&pwd=%s", "postgres://u@h.invalid/db;password=%s", "postgres://u@h.invalid/db password=%s",
 			"postgres://u@h.invalid/db%%3Fpassword=%s", "postgres://u@h.invalid;password=%s/db", "postgres://u@h.invalid/db?sslrootcert=/ca.pem;password=%s",
 			"host=h.invalid port=5439 user=u password=%s dbname=db", "u:%s@h.invalid/db", "postgres:/u:%s@h.invalid/db", "postgres:u:%s@h.invalid/db",
 			"postgres//u:%s@h.invalid/db", "POSTGRES://u:%s@h.invalid/db", "mysql://u:%s@h.invalid/db", "%s://u@h.invalid/db",
@@ -1051,40 +1057,87 @@ func TestPostgresIdleConnectionTested(t *testing.T) {
 // After a failover that ends no connection, every one in the pool is dead. The
 // first operation tests them one after another, and then opens a new one.
 func TestPostgresAllConnectionsDead(t *testing.T) {
-	ctx := context.Background()
-	db := postgrestest.New(t)
-	x := newProxy(t, "127.0.0.1", db.Host)
-	through := *db
-	through.Host = x.listener.Addr().String()
 	for _, params := range []string{"sslmode=disable", "sslmode=require"} {
-		p := openPostgresDB(t, &through, params)
-		mustPut(t, p, Record{Key: "k", Value: json.RawMessage(`1`)})
-		var conns []*pgxpool.Conn
-		for range postgresMaxConns {
-			c, err := p.pool.Acquire(ctx)
-			if err != nil {
-				t.Fatal(err)
+		t.Run(params, func(t *testing.T) {
+			ctx := context.Background()
+			db := postgrestest.New(t)
+			t.Parallel()
+			x := newProxy(t, "127.0.0.1", db.Host)
+			through := *db
+			through.Host = x.listener.Addr().String()
+			p := openPostgresDB(t, &through, params)
+			mustPut(t, p, Record{Key: "k", Value: json.RawMessage(`1`)})
+			var conns []*pgxpool.Conn
+			for range postgresMaxConns {
+				c, err := p.pool.Acquire(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				conns = append(conns, c)
 			}
-			conns = append(conns, c)
+			for _, c := range conns {
+				c.Release()
+			}
+			time.Sleep(1200 * time.Millisecond)
+			x.stop()
+			// The operation has more time than PullCue gives it, so that a slow machine
+			// does not fail the test. The driver alone needs 17 seconds.
+			p.timeout = 30 * time.Second
+			start := time.Now()
+			mustGet(t, p, "k")
+			took := time.Since(start)
+			t.Logf("the operation took %s", took)
+			if least := postgresMaxConns * postgresPingTimeout; took < least || took > least+4*time.Second {
+				t.Errorf("the operation took %s, want a little over %s", took, least)
+			}
+			start = time.Now()
+			if err := p.Close(); err != nil || time.Since(start) > 5*time.Second {
+				t.Errorf("closing the store took %s, %v", time.Since(start), err)
+			}
+		})
+	}
+}
+
+// fullAddress gives an address on which every new connection waits: its server
+// takes none, and the system's queue for it is full.
+func fullAddress(t *testing.T) string {
+	t.Helper()
+	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Close(fd) })
+	if err := syscall.Bind(fd, &syscall.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Listen(fd, 0); err != nil {
+		t.Fatal(err)
+	}
+	name, err := syscall.Getsockname(fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := fmt.Sprintf("127.0.0.1:%d", name.(*syscall.SockaddrInet4).Port)
+	for range 20 {
+		c, err := net.DialTimeout("tcp", addr, 200*time.Millisecond)
+		if err != nil {
+			return addr
 		}
-		for _, c := range conns {
-			c.Release()
-		}
-		time.Sleep(1200 * time.Millisecond)
-		x.stop()
-		// The operation has more time than PullCue gives it, so that a slow machine
-		// does not fail the test. The driver alone needs 17 seconds.
-		p.timeout = 30 * time.Second
+		t.Cleanup(func() { _ = c.Close() })
+	}
+	t.Fatal("the queue does not fill up")
+	return ""
+}
+
+// An address that takes no connections is given up after 5 seconds, or sooner if
+// connect_timeout says so.
+func TestPostgresAddressSilent(t *testing.T) {
+	addr := fullAddress(t)
+	for params, want := range map[string]time.Duration{"sslmode=disable": postgresDialTimeout, "sslmode=disable&connect_timeout=1": time.Second} {
 		start := time.Now()
-		mustGet(t, p, "k")
-		took := time.Since(start)
-		t.Logf("%s: the operation took %s", params, took)
-		if least := postgresMaxConns * postgresPingTimeout; took < least || took > least+4*time.Second {
-			t.Errorf("%s: the operation took %s, want a little over %s", params, took, least)
-		}
-		start = time.Now()
-		if err := p.Close(); err != nil || time.Since(start) > 5*time.Second {
-			t.Errorf("%s: closing the store took %s, %v", params, time.Since(start), err)
+		_, err := openPostgres(context.Background(), "postgres://u@"+addr+"/db?"+params, Options{})
+		if took := time.Since(start); err == nil || !strings.Contains(err.Error(), "the Postgres server "+addr+" cannot be reached") || took < want-100*time.Millisecond || took > want+3*time.Second {
+			t.Errorf("%s: %v after %s, want it after %s", params, err, took, want)
 		}
 	}
 }

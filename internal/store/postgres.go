@@ -74,6 +74,9 @@ const (
 	// postgresConnectTimeout limits the opening of a connection, unless the
 	// store URL sets connect_timeout.
 	postgresConnectTimeout = 15 * time.Second
+	// postgresDialTimeout limits the part of it in which the server takes the
+	// connection. The driver's requests to cancel a statement have this limit too.
+	postgresDialTimeout = 5 * time.Second
 	// postgresPingTimeout limits the test of a connection that has been idle.
 	postgresPingTimeout = 2 * time.Second
 )
@@ -171,6 +174,9 @@ func parsePostgresURL(storeURL string) (postgresAddress, error) {
 	if a.user == "" || u.Hostname() == "" || a.database == "" {
 		return bad(form)
 	}
+	if strings.Contains(a.database, "=") && strings.ContainsAny(a.database, "&;") {
+		return bad("has a parameter in the name of the database: write a ? before the first parameter, and an & before each other one")
+	}
 	if u.RawQuery == "" {
 		return a, nil
 	}
@@ -235,6 +241,7 @@ func postgresConfig(storeURL string, a postgresAddress, opts Options) (*pgxpool.
 	if conn.ConnectTimeout == 0 {
 		conn.ConnectTimeout = postgresConnectTimeout
 	}
+	conn.DialFunc = (&net.Dialer{Timeout: postgresDialTimeout}).DialContext
 	// A Put with a version relies on this isolation: when it has waited for
 	// another writer, it looks at the row again and finds another version.
 	conn.RuntimeParams["default_transaction_isolation"] = "read committed"
@@ -252,9 +259,10 @@ func postgresConfig(storeURL string, a postgresAddress, opts Options) (*pgxpool.
 // then, and Close waits too.
 //
 // With it, an operation that finds the pool's 4 connections dead takes a little
-// over 8 seconds, 2 for the test of each, and then succeeds on a new one. A
-// server that also does not take the request to cancel still holds each place
-// for the 15 seconds.
+// over 8 seconds, 2 for the test of each, and then succeeds on a new one. An
+// address that takes no connections holds a place for 5 seconds,
+// postgresDialTimeout. Only a server that takes the request to cancel and never
+// answers it holds one for the 15.
 func closeAtOnce(c *pgx.Conn) {
 	if c.IsClosed() {
 		_ = c.PgConn().Conn().Close()
@@ -566,7 +574,7 @@ func (p *Postgres) explain(err error) error {
 		if isName {
 			cause = name
 		}
-		return fmt.Errorf("the certificate of the Postgres server %s was refused: %s names no CA certificate, so the certificate has to be for that host, from a CA that the system trusts. If the server has a CA of its own, set sslrootcert to the path of that CA's certificate (%w)", p.addr.host, storeURLVariable, cause)
+		return fmt.Errorf("the certificate of the Postgres server %s was refused, and %s names no CA certificate: set sslrootcert to the path of the server's CA certificate, or, if the certificate is from a CA that the system trusts, use a host that is a name in it (%w)", p.addr.host, storeURLVariable, cause)
 	}
 	if isName {
 		return fmt.Errorf("the certificate of the Postgres server %s is for another name: the host in %s has to be a name in the certificate, which on Cloud SQL ends with a dot (%w)", p.addr.host, storeURLVariable, name)
