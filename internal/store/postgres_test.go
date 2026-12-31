@@ -1159,6 +1159,47 @@ func TestPostgresSilentServer(t *testing.T) {
 	}
 }
 
+// A name can have several addresses, and the message is about the one where
+// something answered. The server here refuses encryption, at 127.0.0.1 alone.
+func TestPostgresAddressThatAnswered(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = io.ReadFull(c, make([]byte, 8))
+			_, _ = c.Write([]byte("N"))
+			_ = c.Close()
+		}
+	}()
+	_, port, err := net.SplitHostPort(l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, addresses := range [][]string{{"::1", "127.0.0.1"}, {"127.0.0.1", "::1"}} {
+		cfg, err := pgconn.ParseConfig("postgres://u@localhost:" + port + "/db?sslmode=require")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.LookupFunc = func(context.Context, string) ([]string, error) { return addresses, nil }
+		_, err = pgconn.ConnectConfig(context.Background(), cfg)
+		if err == nil || !strings.Contains(err.Error(), "dial") {
+			t.Fatalf("%v: %v, want an address that cannot be reached", addresses, err)
+		}
+		p := &Postgres{addr: postgresAddress{host: "localhost:" + port}}
+		err = p.explain(err)
+		if want := "server refused TLS connection"; !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "dial") {
+			t.Errorf("%v: %v, want only %q", addresses, err, want)
+		}
+	}
+}
+
 // A statement that runs out of time fails, and the store works afterwards.
 func TestPostgresStatementTimeout(t *testing.T) {
 	ctx := context.Background()

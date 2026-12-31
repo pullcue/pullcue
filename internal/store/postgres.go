@@ -629,13 +629,34 @@ func (p *Postgres) checkRights(ctx context.Context, c *pgxpool.Conn, t postgresT
 	return nil
 }
 
-// explain gives the reason why a connection could not be opened, in words that
-// say what to look at. Any other error is returned as it is.
-func (p *Postgres) explain(err error) error {
-	ce, ok := errors.AsType[*pgconn.ConnectError](err)
+// connectFailure leaves out of err the attempts that reached nothing, if another
+// attempt got further. The driver tries each address of a name in turn, such as
+// ::1 and 127.0.0.1 for localhost, and gives the errors of them all.
+func connectFailure(err error) error {
+	attempts, ok := err.(interface{ Unwrap() []error })
 	if !ok {
 		return err
 	}
+	var further []error
+	for _, attempt := range attempts.Unwrap() {
+		if dial, ok := errors.AsType[*net.OpError](attempt); !ok || dial.Op != "dial" {
+			further = append(further, attempt)
+		}
+	}
+	if len(further) == 0 {
+		return err
+	}
+	return errors.Join(further...)
+}
+
+// explain gives the reason why a connection could not be opened, in words that
+// say what to look at. Any other error is returned as it is.
+func (p *Postgres) explain(err error) error {
+	connect, ok := errors.AsType[*pgconn.ConnectError](err)
+	if !ok {
+		return err
+	}
+	ce := connectFailure(errors.Unwrap(connect))
 	if pe, ok := errors.AsType[*pgconn.PgError](ce); ok {
 		switch {
 		case p.iam && pe.Code == pgInvalidPassword:
@@ -682,7 +703,7 @@ func (p *Postgres) explain(err error) error {
 		return fmt.Errorf("the Postgres server %s cannot be reached, because it did not answer in time: %w", p.addr.host, context.DeadlineExceeded)
 	}
 	// The driver's text has a line for each attempt.
-	return fmt.Errorf("connecting to the Postgres server %s: %s", p.addr.host, strings.ReplaceAll(errors.Unwrap(ce).Error(), "\n", "; "))
+	return fmt.Errorf("connecting to the Postgres server %s: %s", p.addr.host, strings.ReplaceAll(ce.Error(), "\n", "; "))
 }
 
 // certificateError gives the reason why a server's certificate was refused, or
