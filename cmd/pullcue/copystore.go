@@ -51,8 +51,12 @@ func copyStore(ctx context.Context, args, environ []string, stdout, stderr io.Wr
 		_, _ = fmt.Fprintf(stderr, "pullcue copy-store: %s\n%s\n", msg, copyStoreUsage)
 		return 2
 	}
-	if err := fs.Parse(args); err != nil {
+	if err := fs.Parse(args); errors.Is(err, flag.ErrHelp) {
 		return usage(err.Error())
+	} else if err != nil {
+		// The error is not shown, because it repeats the option as it was typed, and
+		// that can have an address with a password in it.
+		return usage("an option is mistyped, or has no value")
 	}
 	switch {
 	case fs.NArg() > 0:

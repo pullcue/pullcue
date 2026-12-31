@@ -90,7 +90,9 @@ func TestCopyStoreNames(t *testing.T) {
 		{[]string{"--from", good, "--to", "mysql://pullcue:hunter2@db.example.com/pullcue"}, 1, "opening the store that --to names: "},
 		{[]string{"--from", good, "--to", "firestore://pullcue:hunter2@db.example.com/pullcue"}, 1, "opening the store that --to names: "},
 		{[]string{"--from", good, "postgres://pullcue:hunter2@db.example.com/pullcue"}, 2, "there is an argument that belongs to no option"},
-		{[]string{"--from", good, "--too=postgres://pullcue:hunter2@db.example.com/pullcue"}, 2, "not defined: -too"},
+		{[]string{"--from", good, "--too=postgres://pullcue:hunter2@db.example.com/pullcue"}, 2, "an option is mistyped, or has no value"},
+		{[]string{"--from", good, "--topostgres://pullcue:hunter2@db.example.com/pullcue"}, 2, "an option is mistyped, or has no value"},
+		{[]string{"--from", good, "---to=postgres://pullcue:hunter2@db.example.com/pullcue"}, 2, "an option is mistyped, or has no value"},
 		{[]string{"--from", "postgres://pullcue:hunter2@db.example.com/pullcue"}, 2, "are both required"},
 	} {
 		var out, errOut bytes.Buffer
