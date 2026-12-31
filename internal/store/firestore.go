@@ -659,6 +659,11 @@ func firestoreClient(ctx context.Context, opts Options) (*fsClient, error) {
 		if err != nil {
 			return nil, fmt.Errorf("finding Google credentials for Firestore: PullCue looked for %s, then GOOGLE_APPLICATION_CREDENTIALS and the well-known file of gcloud, then the identity of the machine on Google Cloud, and found none that works: %w", credentialsVariable, err)
 		}
+		// The google package takes the file of an OAuth client, and panics when it is
+		// asked for a token with it.
+		if _, err := google.ConfigFromJSON(creds.JSON); err == nil {
+			return nil, errors.New("finding Google credentials for Firestore: PullCue found the file of an OAuth client, which is not a credentials file: check GOOGLE_APPLICATION_CREDENTIALS, and the well-known file of gcloud")
+		}
 	}
 	return &fsClient{
 		http: &http.Client{Transport: &oauth2.Transport{Source: creds.TokenSource, Base: hc.Transport}},
