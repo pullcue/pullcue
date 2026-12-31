@@ -16,6 +16,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -119,6 +120,10 @@ func isPostgresURL(storeURL string) bool {
 	return strings.HasPrefix(storeURL, schemePostgres) || strings.HasPrefix(storeURL, schemePostgresql)
 }
 
+// passwordInURL finds a password that is given by name, wherever it is in the
+// URL. It also finds sslpassword.
+var passwordInURL = regexp.MustCompile(`(?i)password\s*=`)
+
 // parsePostgresURL reads a store URL of the form
 // postgres://<user>@<host>:<port>/<database>, with parameters. No error shows
 // the URL, which may have a password in it by mistake.
@@ -127,6 +132,16 @@ func parsePostgresURL(storeURL string) (postgresAddress, error) {
 		return postgresAddress{}, fmt.Errorf("the store URL "+format, args...)
 	}
 	const form = "is not of the form postgres://<user>@<host>:<port>/<database>"
+	hasPassword := func() (postgresAddress, error) {
+		return bad("has a password in it: take it out. The password of the database user goes in %s", postgresPasswordVariable)
+	}
+	decoded, err := url.PathUnescape(storeURL)
+	if err != nil {
+		decoded = storeURL
+	}
+	if passwordInURL.MatchString(decoded) {
+		return hasPassword()
+	}
 	_, rest, _ := strings.Cut(storeURL, "://")
 	// A password can hold any character, so what follows its first / or ? would
 	// be read as another part of the URL. With one @ at most, and no colon before
@@ -134,7 +149,7 @@ func parsePostgresURL(storeURL string) (postgresAddress, error) {
 	user, tail, hasUser := strings.Cut(rest, "@")
 	switch {
 	case hasUser && strings.Contains(user, ":"):
-		return bad("has a password in it: take it out, and set it in %s", postgresPasswordVariable)
+		return hasPassword()
 	case strings.Contains(tail, "@"):
 		return bad("has more than one @: write %%40 for an @ in the user name, and set a password in %s", postgresPasswordVariable)
 	case !hasUser || strings.ContainsAny(user, "/?") || strings.Contains(rest, "#"):
@@ -148,6 +163,10 @@ func parsePostgresURL(storeURL string) (postgresAddress, error) {
 	if err != nil {
 		return bad(form)
 	}
+	if strings.Contains(u.User.Username(), ":") {
+		// The colon was written as %3A.
+		return hasPassword()
+	}
 	a := postgresAddress{user: u.User.Username(), host: u.Host, database: strings.TrimPrefix(u.Path, "/"), params: map[string]string{}}
 	if a.user == "" || u.Hostname() == "" || a.database == "" {
 		return bad(form)
@@ -156,13 +175,13 @@ func parsePostgresURL(storeURL string) (postgresAddress, error) {
 		return a, nil
 	}
 	for pair := range strings.SplitSeq(u.RawQuery, "&") {
-		rawName, rawValue, _ := strings.Cut(pair, "=")
+		rawName, rawValue, hasValue := strings.Cut(pair, "=")
+		if !hasValue {
+			return bad("has a parameter without a value, and PullCue accepts only %s", strings.Join(postgresParameters, ", "))
+		}
 		name, err := url.PathUnescape(rawName)
 		if err != nil {
 			return bad(form)
-		}
-		if name == "password" {
-			return bad("has a password in it: take it out, and set it in %s", postgresPasswordVariable)
 		}
 		if !slices.Contains(postgresParameters, name) {
 			return bad("has the parameter %q, and PullCue accepts only %s", name, strings.Join(postgresParameters, ", "))
@@ -179,7 +198,8 @@ func parsePostgresURL(storeURL string) (postgresAddress, error) {
 // postgresConfig gives the driver's configuration for a Postgres store URL.
 func postgresConfig(storeURL string, a postgresAddress, opts Options) (*pgxpool.Config, error) {
 	for _, v := range postgresVariables {
-		if _, ok := os.LookupEnv(v); ok {
+		// The driver ignores one that is empty, but for PGSSLCERTMODE.
+		if value, ok := os.LookupEnv(v); value != "" || ok && v == "PGSSLCERTMODE" {
 			return nil, fmt.Errorf("%s is set, and PullCue does not use Postgres's own variables: unset it, and use %s and %s", v, storeURLVariable, postgresPasswordVariable)
 		}
 	}
@@ -208,6 +228,7 @@ func postgresConfig(storeURL string, a postgresAddress, opts Options) (*pgxpool.
 	}
 	cfg.MaxConns = postgresMaxConns
 	cfg.PingTimeout = postgresPingTimeout
+	cfg.BeforeClose = closeAtOnce
 	conn := cfg.ConnConfig
 	// This also replaces a password from a password file, which the driver reads.
 	conn.Password = opts.PostgresPassword
@@ -222,6 +243,22 @@ func postgresConfig(storeURL string, a postgresAddress, opts Options) (*pgxpool.
 	conn.RuntimeParams["client_encoding"] = "UTF8"
 	cfg.AfterConnect = warnUnencrypted(opts.log(), a.host)
 	return cfg, nil
+}
+
+// closeAtOnce closes the network connection of a connection that the driver has
+// given up, because a statement or a test ran out of time. The driver asks the
+// server to cancel the statement, and then waits up to 15 seconds for the server
+// to end the connection. The pool gives the place to no other connection until
+// then, and Close waits too.
+//
+// With it, an operation that finds the pool's 4 connections dead takes a little
+// over 8 seconds, 2 for the test of each, and then succeeds on a new one. A
+// server that also does not take the request to cancel still holds each place
+// for the 15 seconds.
+func closeAtOnce(c *pgx.Conn) {
+	if c.IsClosed() {
+		_ = c.PgConn().Conn().Close()
+	}
 }
 
 // warnUnencrypted gives a function that the pool calls with each new
@@ -294,10 +331,11 @@ func (p *Postgres) check(ctx context.Context) error {
 	if err := p.checkServer(ctx, c); err != nil {
 		return err
 	}
-	if err := p.checkTable(ctx, c); err != nil {
+	t, err := p.checkTable(ctx, c)
+	if err != nil {
 		return err
 	}
-	return p.checkRights(ctx, c)
+	return p.checkRights(ctx, c, t)
 }
 
 // postgresServer is what a server says of itself.
@@ -339,6 +377,8 @@ type postgresTable struct {
 	// p a permanent one and u an unlogged one.
 	kind, persistence string
 	columns           map[string]postgresColumn
+	// rowSecurity is set if policies decide which rows the user can reach.
+	rowSecurity bool
 }
 
 type postgresColumn struct {
@@ -349,29 +389,29 @@ type postgresColumn struct {
 
 // checkTable looks for the table, creates it if it is missing, and checks its
 // form.
-func (p *Postgres) checkTable(ctx context.Context, c *pgxpool.Conn) error {
+func (p *Postgres) checkTable(ctx context.Context, c *pgxpool.Conn) (postgresTable, error) {
 	t, found, err := p.findTable(ctx, c)
 	if err != nil {
-		return err
+		return t, err
 	}
 	if !found {
 		createErr := p.createTable(ctx, c)
 		// Another copy of PullCue may have created the table at the same time, and
 		// Postgres then refuses one of the two in spite of IF NOT EXISTS.
 		if t, found, err = p.findTable(ctx, c); err != nil {
-			return errors.Join(createErr, err)
+			return t, errors.Join(createErr, err)
 		}
 		if !found {
 			if pe, ok := errors.AsType[*pgconn.PgError](createErr); ok && pe.Code == pgInsufficientPrivilege {
-				return fmt.Errorf("the table pullcue_records does not exist in the database %s, and the user %s may not create it: have it created with the statement on the install page, or give the user the right to create tables in the schema (%w)", p.addr.database, p.addr.user, createErr)
+				return t, fmt.Errorf("the table pullcue_records was not found in the schemas that the user %s looks in, in the database %s, and the user may not create it: have it created with the statement on the install page, or give the user the right to create tables in the schema. If the table is in another schema, name that one with options=-csearch_path%%3D<schema> in %s (%w)", p.addr.user, p.addr.database, storeURLVariable, createErr)
 			}
 			if createErr == nil {
 				createErr = errors.New("Postgres reported no error")
 			}
-			return fmt.Errorf("the table pullcue_records does not exist in the database %s, and could not be created: %w", p.addr.database, createErr)
+			return t, fmt.Errorf("the table pullcue_records was not found in the schemas that the user %s looks in, in the database %s, and could not be created: %w", p.addr.user, p.addr.database, createErr)
 		}
 	}
-	return t.judge()
+	return t, t.judge()
 }
 
 func (p *Postgres) createTable(ctx context.Context, c *pgxpool.Conn) error {
@@ -389,7 +429,8 @@ func (p *Postgres) findTable(ctx context.Context, c *pgxpool.Conn) (t postgresTa
 	fail := func(err error) (postgresTable, bool, error) {
 		return postgresTable{}, false, fmt.Errorf("looking for the table pullcue_records: %w", err)
 	}
-	err = c.QueryRow(ctx, `SELECT relkind::text, relpersistence::text FROM pg_class WHERE oid = to_regclass('pullcue_records')`).Scan(&t.kind, &t.persistence)
+	err = c.QueryRow(ctx, `SELECT relkind::text, relpersistence::text, row_security_active(oid) FROM pg_class
+WHERE oid = to_regclass('pullcue_records')`).Scan(&t.kind, &t.persistence, &t.rowSecurity)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return postgresTable{}, false, nil
 	}
@@ -447,7 +488,7 @@ func (t postgresTable) judge() error {
 
 // checkRights adds a row, reads it, changes it and deletes it with the
 // statements that the store uses, in a transaction that it rolls back.
-func (p *Postgres) checkRights(ctx context.Context, c *pgxpool.Conn) (err error) {
+func (p *Postgres) checkRights(ctx context.Context, c *pgxpool.Conn, t postgresTable) (err error) {
 	ctx, cancel := context.WithTimeout(ctx, p.timeout)
 	defer cancel()
 	tx, err := c.Begin(ctx)
@@ -474,9 +515,19 @@ func (p *Postgres) checkRights(ctx context.Context, c *pgxpool.Conn) (err error)
 	} {
 		tag, err := tx.Exec(ctx, s.sql, s.args...)
 		pe, _ := errors.AsType[*pgconn.PgError](err)
+		denied := pe != nil && pe.Code == pgInsufficientPrivilege
+		grant := "GRANT SELECT, INSERT, UPDATE, DELETE ON pullcue_records TO " + pgx.Identifier{p.addr.user}.Sanitize()
 		switch {
-		case pe != nil && pe.Code == pgInsufficientPrivilege:
-			return fmt.Errorf("the user %s may not %s rows in the table pullcue_records: give it the rights with GRANT SELECT, INSERT, UPDATE, DELETE ON pullcue_records TO %s (%w)", p.addr.user, s.what, pgx.Identifier{p.addr.user}.Sanitize(), err)
+		case t.rowSecurity && (denied || err == nil && tag.RowsAffected() != 1):
+			// Postgres leaves out the rows that no policy lets the user read, change or
+			// delete, and reports no error.
+			cause := ""
+			if err != nil {
+				cause = fmt.Sprintf(" (%s)", err)
+			}
+			return fmt.Errorf("the user %s may not %s rows in the table pullcue_records, which has row-level security: turn that off with ALTER TABLE pullcue_records DISABLE ROW LEVEL SECURITY, or give the user a policy for all rows, and give it the rights with %s%s", p.addr.user, s.what, grant, cause)
+		case denied:
+			return fmt.Errorf("the user %s may not %s rows in the table pullcue_records: give it the rights with %s (%w)", p.addr.user, s.what, grant, err)
 		case err != nil:
 			return fmt.Errorf("checking that PullCue can %s rows in the table pullcue_records: %w", s.what, err)
 		case tag.RowsAffected() != 1:
@@ -504,10 +555,23 @@ func (p *Postgres) explain(err error) error {
 		}
 		return fmt.Errorf("the Postgres server %s refused the connection: %w", p.addr.host, pe)
 	}
-	if name, ok := errors.AsType[x509.HostnameError](ce); ok {
+	if invalid, ok := errors.AsType[x509.CertificateInvalidError](ce); ok && invalid.Reason == x509.Expired {
+		return fmt.Errorf("the certificate of the Postgres server %s, or the CA certificate that signed it, has expired or is not valid yet: replace it, and check the clock of the machine that PullCue runs on (%w)", p.addr.host, invalid)
+	}
+	name, isName := errors.AsType[x509.HostnameError](ce)
+	cause := certificateError(ce)
+	if root := p.addr.params["sslrootcert"]; (isName || cause != nil) && (root == "" || root == "system") {
+		// The driver also checks the name with sslmode=verify-ca then, and the name
+		// is checked first.
+		if isName {
+			cause = name
+		}
+		return fmt.Errorf("the certificate of the Postgres server %s was refused: %s names no CA certificate, so the certificate has to be for that host, from a CA that the system trusts. If the server has a CA of its own, set sslrootcert to the path of that CA's certificate (%w)", p.addr.host, storeURLVariable, cause)
+	}
+	if isName {
 		return fmt.Errorf("the certificate of the Postgres server %s is for another name: the host in %s has to be a name in the certificate, which on Cloud SQL ends with a dot (%w)", p.addr.host, storeURLVariable, name)
 	}
-	if cause := certificateError(ce); cause != nil {
+	if cause != nil {
 		return fmt.Errorf("the certificate of the Postgres server %s was refused: check that the file that sslrootcert names in %s has the server's CA certificate (%w)", p.addr.host, storeURLVariable, cause)
 	}
 	if dial, ok := errors.AsType[*net.OpError](ce); ok && dial.Op == "dial" {

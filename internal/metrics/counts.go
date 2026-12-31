@@ -48,8 +48,8 @@ var (
 	}
 	slackOutcomes = []string{"ok", "rate_limited", "refused", "failed"}
 
-	// storeOutcomes are the outcomes that each operation can have. Only Firestore is
-	// asked for expired. With the data file, its two counts stay at 0.
+	// storeOutcomes are the outcomes that each operation can have. The
+	// data file is not asked for expired, and with it the two counts stay at 0.
 	storeOutcomes = map[string][]string{
 		"get":     {"ok", "not_found", "failed"},
 		"put":     {"ok", "conflict", "failed"},

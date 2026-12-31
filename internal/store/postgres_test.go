@@ -9,6 +9,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/json"
@@ -32,6 +33,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/pullcue/pullcue/internal/postgrestest"
 )
@@ -258,7 +260,7 @@ func TestPostgresCreatesTable(t *testing.T) {
 	t.Run("without the right to", func(t *testing.T) {
 		db := postgrestest.New(t)
 		err := open(db, newRole(t, db), "")
-		if err == nil || !strings.Contains(err.Error(), "the table pullcue_records does not exist in the database "+db.Name) ||
+		if err == nil || !strings.Contains(err.Error(), "the table pullcue_records was not found in the schemas that the user ") || !strings.Contains(err.Error(), "options=-csearch_path%3D<schema> in PULLCUE_STORE_URL") ||
 			!strings.Contains(err.Error(), "may not create it") || !strings.Contains(err.Error(), "permission denied for schema public") {
 			t.Fatalf("got %v", err)
 		}
@@ -368,6 +370,72 @@ func TestPostgresRights(t *testing.T) {
 		}
 		db.Exec(t, "GRANT "+right+" ON pullcue_records TO "+user)
 	}
+}
+
+// With row-level security, Postgres leaves out the rows that no policy lets the
+// user reach, and the rights alone are not enough.
+func TestPostgresRowSecurity(t *testing.T) {
+	ctx := context.Background()
+	db := postgrestest.New(t)
+	user := newRole(t, db)
+	db.Exec(t, postgresCreateTable)
+	db.Exec(t, "GRANT SELECT, INSERT, UPDATE, DELETE ON pullcue_records TO "+user)
+	db.Exec(t, "ALTER TABLE pullcue_records ENABLE ROW LEVEL SECURITY")
+	open := func() error {
+		p, err := openPostgres(ctx, db.URL(user, ""), Options{PostgresPassword: user})
+		if err != nil {
+			return err
+		}
+		return p.Close()
+	}
+	// Each step lets the check go further. In the later ones it has added a row when
+	// it fails, which it must not leave in the table.
+	for _, step := range []struct{ policy, may string }{
+		{"", "add"},
+		{"CREATE POLICY a ON pullcue_records FOR INSERT WITH CHECK (true); CREATE POLICY r ON pullcue_records FOR SELECT USING (true)", "change"},
+		{"CREATE POLICY w ON pullcue_records FOR UPDATE USING (true)", "delete"},
+	} {
+		if step.policy != "" {
+			db.Exec(t, step.policy)
+		}
+		err := open()
+		if err == nil || !strings.Contains(err.Error(), "may not "+step.may+" rows in the table pullcue_records, which has row-level security: turn that off with") {
+			t.Errorf("after %q: %v, want that the user may not %s rows", step.policy, err, step.may)
+		}
+		var rows int
+		if err := db.Conn.QueryRow(ctx, "SELECT count(*) FROM pullcue_records").Scan(&rows); err != nil || rows != 0 {
+			t.Errorf("after %q the check left %d rows, %v", step.policy, rows, err)
+		}
+	}
+	db.Exec(t, "CREATE POLICY d ON pullcue_records FOR DELETE USING (true)")
+	if err := open(); err != nil {
+		t.Errorf("with a policy for everything: %v", err)
+	}
+}
+
+// A store that did not open leaves no connection behind: setup mode tries again
+// whenever its page is drawn.
+func TestPostgresFailedOpenCloses(t *testing.T) {
+	ctx := context.Background()
+	db := postgrestest.New(t)
+	user := newRole(t, db)
+	for range 3 {
+		if _, err := openPostgres(ctx, db.URL(user, ""), Options{PostgresPassword: user}); err == nil {
+			t.Fatal("the store opened without its table")
+		}
+	}
+	// The server ends its side of a connection a moment later.
+	var open int
+	for range 100 {
+		if err := db.Conn.QueryRow(ctx, "SELECT count(*) FROM pg_stat_activity WHERE usename = $1", user).Scan(&open); err != nil {
+			t.Fatal(err)
+		}
+		if open == 0 {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Errorf("%d connections are open after the store failed to open", open)
 }
 
 func TestPostgresTableForm(t *testing.T) {
@@ -497,14 +565,15 @@ func writePEM(t *testing.T, kind string, der []byte) string {
 	return path
 }
 
-// newCA gives the paths of a new CA's certificate and key.
-func newCA(t *testing.T) (cert, key string) {
+// newCA gives the paths of the certificate and the key of a new CA, which is
+// valid until a time.
+func newCA(t *testing.T, until time.Time) (cert, key string) {
 	t.Helper()
 	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "another CA"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "another CA"}, NotBefore: until.Add(-2 * time.Hour), NotAfter: until, DNSNames: []string{"localhost"}, IsCA: true, BasicConstraintsValid: true}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &k.PublicKey, k)
 	if err != nil {
 		t.Fatal(err)
@@ -527,7 +596,7 @@ func TestPostgresCertificate(t *testing.T) {
 	if err := os.WriteFile(ca, []byte(pemText), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	other, otherKey := newCA(t)
+	other, otherKey := newCA(t, time.Now().Add(time.Hour))
 	_, port, err := net.SplitHostPort(db.Host)
 	if err != nil {
 		t.Fatal(err)
@@ -535,6 +604,7 @@ func TestPostgresCertificate(t *testing.T) {
 	const (
 		refused = "was refused: check that the file that sslrootcert names in PULLCUE_STORE_URL has the server's CA certificate"
 		name    = "is for another name: the host in PULLCUE_STORE_URL has to be a name in the certificate"
+		noCA    = "was refused: PULLCUE_STORE_URL names no CA certificate, so the certificate has to be for that host, from a CA that the system trusts. If the server has a CA of its own, set sslrootcert"
 	)
 	for _, tt := range []struct{ host, params, want string }{
 		{"127.0.0.1", "sslmode=verify-ca&sslrootcert=" + ca, ""},
@@ -546,8 +616,11 @@ func TestPostgresCertificate(t *testing.T) {
 		{"127.0.0.1", "sslmode=require&sslrootcert=" + other, refused},
 		{"localhost", "sslmode=verify-full&sslrootcert=" + other, refused},
 		// Without a CA the driver uses the system's.
-		{"localhost", "sslmode=verify-ca", refused},
-		{"localhost", "sslmode=verify-full&sslrootcert=system", refused},
+		{"localhost", "sslmode=verify-ca", noCA},
+		{"localhost", "sslmode=verify-full&sslrootcert=system", noCA},
+		// It then checks the name too, and before the CA.
+		{"127.0.0.1", "sslmode=verify-ca", noCA},
+		{"127.0.0.1", "sslmode=verify-full", noCA},
 		// Every parameter that is accepted, at once.
 		{"localhost", "sslmode=verify-full&sslrootcert=" + ca + "&sslcert=" + other + "&sslkey=" + otherKey +
 			"&connect_timeout=5&options=-csearch_path%3Dpublic&application_name=pullcue", ""},
@@ -567,9 +640,51 @@ func TestPostgresCertificate(t *testing.T) {
 	}
 }
 
+// The server here says yes to encryption, shows a certificate that has expired,
+// and does no more.
+func TestPostgresCertificateExpired(t *testing.T) {
+	cert, key := newCA(t, time.Now().Add(-time.Minute))
+	pair, err := tls.LoadX509KeyPair(cert, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer func() { _ = c.Close() }()
+				if _, err := io.ReadFull(c, make([]byte, 8)); err != nil {
+					return
+				}
+				_, _ = c.Write([]byte("S"))
+				_ = tls.Server(c, &tls.Config{Certificates: []tls.Certificate{pair}}).Handshake()
+			}()
+		}
+	}()
+	_, port, err := net.SplitHostPort(l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, params := range []string{"sslmode=verify-ca&sslrootcert=" + cert, "sslmode=verify-full&sslrootcert=" + cert, "sslmode=verify-full"} {
+		_, err := openPostgres(context.Background(), "postgres://u@localhost:"+port+"/db?"+params, Options{})
+		if err == nil || !strings.Contains(err.Error(), "has expired or is not valid yet: replace it, and check the clock") {
+			t.Errorf("%s: %v", params, err)
+		}
+	}
+}
+
 func TestPostgresURL(t *testing.T) {
 	const form = "is not of the form postgres://<user>@<host>:<port>/<database>"
-	const password = "has a password in it: take it out, and set it in PULLCUE_POSTGRES_PASSWORD"
+	const password = "has a password in it: take it out. The password of the database user goes in PULLCUE_POSTGRES_PASSWORD"
+	const noValue = "has a parameter without a value, and PullCue accepts only sslmode"
 	for _, tt := range []struct {
 		url  string
 		want postgresAddress
@@ -602,6 +717,13 @@ func TestPostgresURL(t *testing.T) {
 		{"postgres://u:@h/db", postgresAddress{}, password},
 		{"postgres://u@h/db?password=hunter2", postgresAddress{}, password},
 		{"postgres://u@h/db?pass%77ord=hunter2", postgresAddress{}, password},
+		{"postgres://u%3Ahunter2@h/db", postgresAddress{}, password},
+		{"postgres://u@h/db&password=hunter2", postgresAddress{}, password},
+		{"postgres://u@h/db;PASSWORD=hunter2", postgresAddress{}, password},
+		{"postgres://u@h/db password = hunter2", postgresAddress{}, password},
+		{"postgres://u@h/db%3Fpassword=hunter2", postgresAddress{}, password},
+		{"postgres://u@h;password=hunter2/db", postgresAddress{}, password},
+		{"postgres://u@h/db?sslrootcert=/ca.pem;password%3Dhunter2", postgresAddress{}, password},
 
 		{"postgres://u@h/db?passfile=/x", postgresAddress{}, `has the parameter "passfile", and PullCue accepts only sslmode, sslrootcert, sslcert, sslkey, connect_timeout, options, application_name`},
 		{"postgres://u@h/db?ssl=true", postgresAddress{}, `has the parameter "ssl"`},
@@ -609,7 +731,9 @@ func TestPostgresURL(t *testing.T) {
 		{"postgres://u@h/db?host=x", postgresAddress{}, `has the parameter "host"`},
 		{"postgres://u@h/db?pool_max_conns=50", postgresAddress{}, `has the parameter "pool_max_conns"`},
 		{"postgres://u@h/db?SSLMODE=disable", postgresAddress{}, `has the parameter "SSLMODE"`},
-		{"postgres://u@h/db?sslmode=disable&", postgresAddress{}, `has the parameter ""`},
+		{"postgres://u@h/db?sslmode=disable&", postgresAddress{}, noValue},
+		{"postgres://u@h/db?sslmode", postgresAddress{}, noValue},
+		{"postgres://u@h/db?hunter2", postgresAddress{}, noValue},
 		{"postgres://u@h/db?options=-csearch_path=x", postgresAddress{}, "has a value of options that cannot be read: write %3D for an = in it"},
 		{"postgres://u@h/db?options=%zz", postgresAddress{}, "has a value of options that cannot be read"},
 	} {
@@ -644,7 +768,7 @@ func TestPostgresDriverRefusals(t *testing.T) {
 	if err := os.WriteFile(notPEM, []byte("text"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cert, _ := newCA(t)
+	cert, _ := newCA(t, time.Now().Add(time.Hour))
 	const driver = "the Postgres driver does not accept the store URL"
 	for params, want := range map[string]string{
 		"/db?sslmode=yes":              driver,
@@ -652,7 +776,7 @@ func TestPostgresDriverRefusals(t *testing.T) {
 		"/db?sslrootcert=" + notPEM:    driver,
 		"/db?sslcert=" + cert:          driver,
 		":99999/db":                    driver,
-		"/db?sslmode":                  driver,
+		"/db?sslmode=":                 "",
 		"/db?sslrootcert=" + missing:   "reading the file that sslrootcert in the store URL names: open " + missing,
 		"/db?sslkey=" + missing:        "reading the file that sslkey in the store URL names: open " + missing,
 		"/db?application_name=a%00b":   driver,
@@ -667,6 +791,17 @@ func TestPostgresDriverRefusals(t *testing.T) {
 		_, err = postgresConfig(url, a, Options{})
 		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "someone")) {
 			t.Errorf("%s: %v, want %q and not the URL", url, err, want)
+		}
+	}
+}
+
+// The driver has a list of its own of what the URL may have, for a name that
+// parsePostgresURL lets through and should not.
+func TestPostgresDriverAllowedKeys(t *testing.T) {
+	a := postgresAddress{user: "u", host: "h", database: "db"}
+	for _, param := range []string{"pool_max_conns=50", "service=x", "search_path=x"} {
+		if _, err := postgresConfig("postgres://u@h/db?"+param, a, Options{}); err == nil || !strings.Contains(err.Error(), "the Postgres driver does not accept the store URL") {
+			t.Errorf("%s: %v", param, err)
 		}
 	}
 }
@@ -721,6 +856,11 @@ func TestPostgresVariablesRefused(t *testing.T) {
 	}
 	for _, v := range postgresVariables {
 		t.Run(v, func(t *testing.T) {
+			t.Setenv(v, "")
+			a := postgresAddress{user: "u", host: "db.invalid", database: "db"}
+			if _, err := postgresConfig("postgres://u@db.invalid/db", a, Options{}); (err != nil) != (v == "PGSSLCERTMODE") || err != nil && !strings.HasPrefix(err.Error(), v+" is set") {
+				t.Errorf("empty: %v", err)
+			}
 			t.Setenv(v, "hunter2")
 			_, err := Open(context.Background(), "postgres://u@db.invalid/db", Options{})
 			if err == nil || !strings.HasPrefix(err.Error(), v+" is set") || strings.Contains(err.Error(), "hunter2") {
@@ -740,6 +880,10 @@ func TestPostgresPasswordNotShown(t *testing.T) {
 			"postgres://u:%s@h.invalid/db", "postgresql://u:%s@h.invalid:5432/db?sslmode=disable", "postgres://u@my.iam:%s@h.invalid/db", "postgres://u%%40my.iam:%s@h.invalid/db",
 			"postgres://:%s@h.invalid/db", "postgres://u:%s@h.invalid", "postgres://u:%s/db", "postgres://u:%s@", "postgres://u@h.invalid/db?password=%s",
 			"postgres://u@h.invalid/db?sslmode=disable&password=%s", "postgres://u@h.invalid/db?sslpassword=%s",
+			"postgres://u%%3A%s@h.invalid/db", "postgres://u@h.invalid/db&password=%s", "postgres://u@h.invalid/db;password=%s", "postgres://u@h.invalid/db password=%s",
+			"postgres://u@h.invalid/db%%3Fpassword=%s", "postgres://u@h.invalid;password=%s/db", "postgres://u@h.invalid/db?sslrootcert=/ca.pem;password=%s",
+			"host=h.invalid port=5439 user=u password=%s dbname=db", "u:%s@h.invalid/db", "postgres:/u:%s@h.invalid/db", "postgres:u:%s@h.invalid/db",
+			"postgres//u:%s@h.invalid/db", "POSTGRES://u:%s@h.invalid/db", "mysql://u:%s@h.invalid/db", "%s://u@h.invalid/db",
 		} {
 			url := fmt.Sprintf(form, password)
 			var log bytes.Buffer
@@ -902,9 +1046,47 @@ func TestPostgresIdleConnectionTested(t *testing.T) {
 	if took := time.Since(start); took < postgresPingTimeout || took > 2*postgresPingTimeout {
 		t.Errorf("the operation took %s, want a little over %s", took, postgresPingTimeout)
 	}
-	// The driver gives a dead connection 15 seconds to end, and closing the store
-	// waits for that.
-	x.close()
+}
+
+// After a failover that ends no connection, every one in the pool is dead. The
+// first operation tests them one after another, and then opens a new one.
+func TestPostgresAllConnectionsDead(t *testing.T) {
+	ctx := context.Background()
+	db := postgrestest.New(t)
+	x := newProxy(t, "127.0.0.1", db.Host)
+	through := *db
+	through.Host = x.listener.Addr().String()
+	for _, params := range []string{"sslmode=disable", "sslmode=require"} {
+		p := openPostgresDB(t, &through, params)
+		mustPut(t, p, Record{Key: "k", Value: json.RawMessage(`1`)})
+		var conns []*pgxpool.Conn
+		for range postgresMaxConns {
+			c, err := p.pool.Acquire(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			conns = append(conns, c)
+		}
+		for _, c := range conns {
+			c.Release()
+		}
+		time.Sleep(1200 * time.Millisecond)
+		x.stop()
+		// The operation has more time than PullCue gives it, so that a slow machine
+		// does not fail the test. The driver alone needs 17 seconds.
+		p.timeout = 30 * time.Second
+		start := time.Now()
+		mustGet(t, p, "k")
+		took := time.Since(start)
+		t.Logf("%s: the operation took %s", params, took)
+		if least := postgresMaxConns * postgresPingTimeout; took < least || took > least+4*time.Second {
+			t.Errorf("%s: the operation took %s, want a little over %s", params, took, least)
+		}
+		start = time.Now()
+		if err := p.Close(); err != nil || time.Since(start) > 5*time.Second {
+			t.Errorf("%s: closing the store took %s, %v", params, time.Since(start), err)
+		}
+	}
 }
 
 // A server that takes a connection and says nothing is given up on after

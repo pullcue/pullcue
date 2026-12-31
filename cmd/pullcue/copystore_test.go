@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pullcue/pullcue/internal/postgrestest"
 	"github.com/pullcue/pullcue/internal/store"
 )
 
@@ -77,6 +78,22 @@ func TestCopyStoreCredentialsWithFileURL(t *testing.T) {
 	args := []string{"--from", "file:" + filepath.Join(dir, "a.db"), "--to", "file:" + filepath.Join(dir, "b.db"), "--config-dir", dir}
 	var out, errOut bytes.Buffer
 	if code := copyStore(ctx, args, env, &out, &errOut); code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+	if got := strings.TrimSpace(out.String()); got != "copied 0 records; 0 were already there" {
+		t.Errorf("printed %q", got)
+	}
+}
+
+// The Postgres password is used for the copy even though PULLCUE_STORE_URL
+// still names the file.
+func TestCopyStoreToPostgres(t *testing.T) {
+	db := postgrestest.New(t)
+	dir := t.TempDir()
+	env := []string{"PULLCUE_STORE_URL=file:pullcue.db", "PULLCUE_POSTGRES_PASSWORD=" + db.Password}
+	args := []string{"--from", "file:" + filepath.Join(dir, "a.db"), "--to", db.URL(db.User, ""), "--config-dir", dir}
+	var out, errOut bytes.Buffer
+	if code := copyStore(context.Background(), args, env, &out, &errOut); code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut.String())
 	}
 	if got := strings.TrimSpace(out.String()); got != "copied 0 records; 0 were already there" {

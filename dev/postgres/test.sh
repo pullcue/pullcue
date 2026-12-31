@@ -34,7 +34,7 @@ fi
 
 status=0
 PULLCUE_TEST_POSTGRES_URL=postgres://postgres:postgres@127.0.0.1:5439/postgres \
-	go test -race -count=1 -v -run Postgres ./internal/store ./internal/queue ./internal/records >"$out" 2>&1 || status=$?
+	go test -race -count=1 -v -run Postgres ./internal/store ./internal/queue ./internal/records ./internal/app ./cmd/pullcue >"$out" 2>&1 || status=$?
 if [ "$status" -ne 0 ]; then
 	cat "$out"
 	echo "dev/postgres/test.sh: go test failed" >&2

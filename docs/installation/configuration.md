@@ -46,7 +46,7 @@ Needed only when `PULLCUE_STORE_URL` names a Postgres database whose user has a 
 
 | Variable | Secret | Purpose |
 |---|---|---|
-| `PULLCUE_POSTGRES_PASSWORD` | Yes | The password of the user in `PULLCUE_STORE_URL`. It never goes in the address, and PullCue does not start if it finds one there |
+| `PULLCUE_POSTGRES_PASSWORD` | Yes | The password of the user in `PULLCUE_STORE_URL`. It never goes in the address: PullCue refuses an address that has a password in it |
 
 ### Optional
 
@@ -124,18 +124,18 @@ PullCue keeps a small amount of data: account links, each person's notification 
 
 PullCue keeps its data in one table, `pullcue_records`, and creates it when it starts if the user has the right to create tables. The database must have the encoding UTF8.
 
-Write `%40` for an `@` in the user's name. After a `?`, the address can have these parameters, separated by `&`, and PullCue does not start if it finds another:
+Write `%40` for an `@` in the user's name. After a `?`, the address can have these parameters, separated by `&`. PullCue refuses an address with any other:
 
 | Parameter | Purpose |
 |---|---|
-| `sslmode` | How the connection is encrypted. `verify-full` encrypts it, and checks the server's certificate and that the certificate has the host's name. `verify-ca` leaves out the check of the name, and `require` checks nothing unless `sslrootcert` is set. `disable` turns encryption off. If you leave `sslmode` out, the connection is encrypted only if the server offers it. PullCue logs a warning when a connection to another machine is not encrypted |
-| `sslrootcert` | The path of the certificate of the CA that signed the server's certificate. If you leave it out, `verify-full` and `verify-ca` accept the CAs that the system trusts |
+| `sslmode` | How the connection is encrypted. `verify-full` encrypts it, and checks the server's certificate and that the certificate has the host's name. `verify-ca` leaves out the check of the name if `sslrootcert` is set, and checks the same as `verify-full` if it is not. `require` checks nothing if `sslrootcert` is not set, and the same as `verify-ca` if it is. `disable` turns encryption off. If you leave `sslmode` out, the connection is encrypted only if the server offers it. PullCue logs a warning when a connection to another machine is not encrypted |
+| `sslrootcert` | The path of the certificate of the CA that signed the server's certificate. If you leave it out, `verify-full` and `verify-ca` accept only a certificate from a CA that the system trusts |
 | `sslcert`, `sslkey` | The paths of a client certificate and its key, for a server that asks for one |
 | `connect_timeout` | How many seconds opening a connection can take. The default is 15 |
 | `options` | Settings for the connection, such as `-csearch_path%3Dapps`, which keeps the table in the schema `apps`. Write `%3D` for an `=` and `%20` for a space |
 | `application_name` | The name that Postgres shows for PullCue's connections |
 
-PullCue does not read Postgres's own environment variables, such as `PGHOST` and `PGPASSWORD`, and does not start if one of them is set.
+PullCue does not use Postgres's own environment variables, such as `PGHOST` and `PGPASSWORD`, and refuses to open the database while one of them has a value.
 
 ### More than one copy
 

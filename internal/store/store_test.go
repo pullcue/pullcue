@@ -619,8 +619,10 @@ func TestDescribe(t *testing.T) {
 // A URL meant for another database can hold a password, which the error must
 // not.
 func TestOpenUnknownBackend(t *testing.T) {
-	_, err := Open(context.Background(), "mysql://user:hunter2@db.example.com/pullcue", Options{})
-	if err == nil || strings.Contains(err.Error(), "hunter2") || !strings.Contains(err.Error(), `"mysql://..." names no known backend`) {
-		t.Errorf("err = %v", err)
+	for _, url := range []string{"mysql://user:hunter2@db.example.com/pullcue", "host=db.example.com user=user password=hunter2", "user:hunter2@db.example.com/pullcue"} {
+		_, err := Open(context.Background(), url, Options{})
+		if err == nil || strings.Contains(err.Error(), "hunter2") || !strings.Contains(err.Error(), "the store URL names no known backend: it has to have one of the forms file:<path>,") {
+			t.Errorf("Open(%q): %v", url, err)
+		}
 	}
 }

@@ -143,11 +143,8 @@ func Open(ctx context.Context, url string, opts Options) (Store, error) {
 	case isPostgresURL(url):
 		return openPostgres(ctx, url, opts)
 	default:
-		// A URL meant for another database can hold a password.
-		if scheme, _, ok := strings.Cut(url, "://"); ok {
-			url = scheme + "://..."
-		}
-		return nil, fmt.Errorf("the store URL %q names no known backend", url)
+		// The URL is not shown, because it can hold a password.
+		return nil, errors.New("the store URL names no known backend: it has to have one of the forms file:<path>, firestore://<project>, firestore://<project>/<database> and postgres://<user>@<host>:<port>/<database>")
 	}
 }
 
