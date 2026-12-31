@@ -47,8 +47,9 @@ PullCue keeps a small amount of data, such as account links and the notification
 |---|---|---|
 | The built-in file | Most installs. It is the default. One copy of PullCue only, with a disk that outlives it. **On Kubernetes: one replica only, and a PersistentVolumeClaim (PVC) is required.** The Helm chart creates the PVC. Without one, all the data is lost when the pod is replaced | [Keep the data in the built-in file](datastore-file.md) |
 | Cloud Firestore | Running more than one copy of PullCue, or running it with no volume. Needs a Google Cloud project | [Keep the data in Firestore](datastore-firestore.md) |
+| Postgres | The same, where you already run Postgres 15 or later. Google Cloud SQL works too, without a password | [Keep the data in Postgres](datastore-postgres.md) |
 
-If you are unsure, start with the built-in file. The data can be moved to the other store later. [Choose a data store](datastore.md) compares the two.
+If you are unsure, start with the built-in file. The data can be moved to another store later. [Choose a data store](datastore.md) compares the three.
 
 ### Where to keep the secrets
 
@@ -69,7 +70,7 @@ PullCue never stores credentials itself. It reads them when it starts, from wher
 
 Follow the page for where you run it: [Kubernetes](kubernetes.md), [a container](container.md) or [a Linux server](standalone.md). All three end the same way: PullCue is running in setup mode and serves a setup page at `/setup` on its address.
 
-The built-in file needs no setting up. If you chose Firestore, [Keep the data in Firestore](datastore-firestore.md) sets it up. That can be done now or at any time later.
+The built-in file needs no setting up. If you chose another store, [Keep the data in Firestore](datastore-firestore.md) or [Keep the data in Postgres](datastore-postgres.md) sets it up. That can be done now or at any time later.
 
 ### Steps 2 and 3: the GitHub App and the Slack App
 

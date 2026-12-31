@@ -19,7 +19,7 @@ var overview = diagram{
 				d.band(rect{183, 20, 1034, 590}, "PullCue")
 				github := d.box(rect{left, 86, 150, 370}, outside, 0, "GitHub", "pull requests, reviews, checks")
 				slack := d.box(rect{right - 150, 86, 150, 370}, outside, 0, "Slack", "DMs, channels, the App Home tab")
-				store := d.box(rect{630, 86, 140, 370}, stored, 4, "Data store", "a file, or Firestore")
+				store := d.box(rect{630, 86, 140, 370}, stored, 4, "Data store", "a file, Firestore or Postgres")
 				pass := d.box(rect{300, 86, 200, 134}, inside, 2, "The pass", "works out what changed and who is told")
 				rounds := d.box(rect{300, 322, 200, 134}, inside, 6, "Rounds", "look for what no webhook told, every 5 minutes")
 				worker := d.box(rect{900, 86, 200, 134}, inside, 3, "Queue worker", "sends what is waiting")

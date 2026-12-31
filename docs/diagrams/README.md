@@ -78,14 +78,14 @@ How one waiting entry becomes a message. An entry is one event for one destinati
 
 Every read and write takes the same path. The store holds small JSON records under text keys, with no queries and no joins.
 
-![Any part of PullCue reads and writes through the records package, which uses the store, which keeps its data in a file on disk or in Cloud Firestore.](data-store.svg)
+![Any part of PullCue reads and writes through the records package, which uses the store, which keeps its data in a file on disk, in Cloud Firestore or in Postgres.](data-store.svg)
 
 ### What is kept, who writes it and who reads it back
 
 ![The main writers and readers of each kind of record: account links, people's settings, channel notifications, pull requests, the queue, and what was told.](data-store-2.svg)
 
 - **Saving without losing a change.** Every record is read with a version. A save can say “only if it is still that version”. If someone else saved first, PullCue reads it again and starts over.
-- **Why several copies are safe.** That check is how two copies of PullCue avoid sending the same message. Several copies need Firestore, because only one process can open the file.
+- **Why several copies are safe.** That check is how two copies of PullCue avoid sending the same message. Several copies need Firestore or Postgres, because only one process can open the file.
 - **What is not shown.** Short-lived bookkeeping, such as reservations, the time of the last round and alerts. Most of it has an expiry, and a daily sweep clears it.
 - **What is never stored.** Tokens, keys and other secrets. Those come from the configuration.
 

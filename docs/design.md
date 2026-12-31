@@ -1,6 +1,6 @@
 # PullCue design: hosting, apps and configuration
 
-Status: built, 2026-12-18, apart from what is noted here. PullCue runs as described here with a Slack workspace install and GitHub on github.com: the configuration files and variables, the embedded store and the Firestore store, the webhook and callback endpoints, the GitHub App's permissions and events, the Slack App's scopes and Socket Mode, the checks at startup, setup mode and its setup page, the status page, the packaging, and `pullcue copy-store`. Not built yet: the option that restricts PullCue to named organisations and a way to supply account links. The alerts that `PULLCUE_ALERTS_TO` turns on have been tried in a real public channel with one problem, failing webhooks. Not yet in a private channel, as a DM, or with the other problems. No release has been made yet, so nothing described under [Packaging](#packaging) has been published, and the workflows that test and release PullCue have not yet run on GitHub. GitHub Enterprise Server is in the code as described but has not been tested. An enterprise-owned GitHub App has been tried on two organisations of a trial enterprise on github.com, and a Slack org-level install in one workspace of a Grid sandbox. What has not been seen of them is in [implementation.md](implementation.md#open-questions). An org-level install's workspaces are listed on the status page but not yet at startup.
+Status: built, 2026-12-18, apart from what is noted here. PullCue runs as described here with a Slack workspace install and GitHub on github.com: the configuration files and variables, the embedded store, the Firestore store and the Postgres store, the webhook and callback endpoints, the GitHub App's permissions and events, the Slack App's scopes and Socket Mode, the checks at startup, setup mode and its setup page, the status page, the packaging, and `pullcue copy-store`. Not built yet: the option that restricts PullCue to named organisations and a way to supply account links. The alerts that `PULLCUE_ALERTS_TO` turns on have been tried in a real public channel with one problem, failing webhooks. Not yet in a private channel, as a DM, or with the other problems. No release has been made yet, so nothing described under [Packaging](#packaging) has been published, and the workflows that test and release PullCue have not yet run on GitHub. GitHub Enterprise Server is in the code as described but has not been tested. An enterprise-owned GitHub App has been tried on two organisations of a trial enterprise on github.com, and a Slack org-level install in one workspace of a Grid sandbox. What has not been seen of them is in [implementation.md](implementation.md#open-questions). So is what has not been tried of IAM login to Cloud SQL. An org-level install's workspaces are listed on the status page but not yet at startup.
 
 This document describes PullCue from the outside: how it is hosted, how it connects to GitHub and Slack, what it asks of them, and how it is configured. Other documents cover the rest:
 
@@ -83,7 +83,7 @@ The image:
 The Helm chart:
 
 - **Variables.** `baseURL`, `github.owner`, `github.host` and every entry of `settings` become environment variables on the container, so a change of values replaces the pod. Each Secret named in `secretNames` is loaded whole, in list order, and is optional, so the chart installs before the Secrets exist. The chart creates no Secret and no ConfigMap.
-- **One pod with the built-in file.** While `persistence.enabled` is true, the chart mounts a volume at `/data` and replaces the pod with the `Recreate` strategy, since two pods cannot open the file. A `replicaCount` above 1 then fails the render with a message. Without persistence it uses a rolling update and mounts nothing at `/data`, so the built-in file cannot be written and another store, such as Firestore, is needed. The chart writes out the rolling update's two limits, at Kubernetes' defaults, so that an upgrade that turns persistence on removes them: Kubernetes refuses `Recreate` while they are set.
+- **One pod with the built-in file.** While `persistence.enabled` is true, the chart mounts a volume at `/data` and replaces the pod with the `Recreate` strategy, since two pods cannot open the file. A `replicaCount` above 1 then fails the render with a message. Without persistence it uses a rolling update and mounts nothing at `/data`, so the built-in file cannot be written and another store, Firestore or Postgres, is needed. The chart writes out the rolling update's two limits, at Kubernetes' defaults, so that an upgrade that turns persistence on removes them: Kubernetes refuses `Recreate` while they are set.
 - **A deleted pod is not a rollout.** `Recreate` orders upgrades and `rollout restart`. When a pod is deleted, Kubernetes starts its replacement at once, and the new pod exits saying another PullCue has the file open, and restarts, until the old one has stopped. In setup mode it does not exit, and opens the file once it is free and the setup page is loaded. Nothing is opened twice.
 - **Probes.** Liveness and readiness use `/healthz`. A startup probe on `/healthz` allows two minutes, because PullCue opens the data store and then checks GitHub and Slack before it listens, for up to 30 seconds for each check. Without it, a slow network would let the liveness probe kill the pod before it ever listened.
 - **The pod.** It runs as the image's user with a read-only root file system, no added capabilities and the `RuntimeDefault` seccomp profile, and the volume is given the user's group. These settings are the defaults of `podSecurityContext` and `securityContext`, which a cluster with other rules can change. Its service account's token is not mounted, since PullCue never calls the cluster. The chart creates that account, or uses one the customer names.
@@ -107,15 +107,17 @@ PullCue keeps a small amount of data: account links, users' settings, the notifi
 
 The store is a key-value store. The data has no relations, so PullCue needs nothing more, and a backend can be a document database, an embedded file or a SQL database without the rest of PullCue knowing the difference.
 
-`PULLCUE_STORE_URL` selects the backend. There are two:
+`PULLCUE_STORE_URL` selects the backend. There are three:
 
 | Backend | `PULLCUE_STORE_URL` | Suits |
 |---|---|---|
 | Embedded file, using bbolt | `file:pullcue.db`, the default | Testing, and standalone installs that want no external service |
 | Cloud Firestore | `firestore://<project>`, or `firestore://<project>/<database>` | More than one copy of PullCue, and installs that keep no volume |
+| Postgres 15 or later | `postgres://<user>@<host>:<port>/<database>`, with parameters | The same, in an organisation that already runs Postgres |
 
 - **Embedded file.** One file and no server, so a standalone install needs nothing else. Only one PullCue process can open the file, so this backend means one replica. On Kubernetes it also needs a persistent volume, which the Helm chart provides by default. See [Packaging](#packaging).
 - **Cloud Firestore.** A database in the customer's own Google Cloud project, in Native mode. PullCue finds its Google credentials the standard way, through Application Default Credentials, so on Google Cloud that needs no secret in PullCue's configuration. Elsewhere `PULLCUE_FIRESTORE_CREDENTIALS_FILE` names a key file.
+- **Postgres.** One table in a database that the customer runs, on any server or on Google Cloud SQL. The customer's database team creates the table, or gives PullCue the right to create it. PullCue signs in with a password, which is a secret and is never in the address, or with [IAM login](https://cloud.google.com/sql/docs/postgres/iam-authentication) on Cloud SQL: as a Google service account, with a token that Google gives, and with no password and no proxy. An instance that accepts only Google's connectors is reached through the Cloud SQL Auth Proxy.
 - **Others.** More backends can follow as customers need them.
 - **A store newer than PullCue.** PullCue stops with an error when a later version has converted its data store, at startup and while it runs. See [The store's format](implementation.md#the-stores-format).
 - **Moving between stores.** `pullcue copy-store --from <url> --to <url>`, run while PullCue is stopped or in setup mode on another store than the file, copies every record from one store to another, in either direction.
@@ -141,7 +143,7 @@ A customer who wants no gap during a restart or a node failure can run two or mo
 
 - **The copies need no coordination.** They have the same configuration and share only the store. There is no leader and nothing extra to set.
 - **Their clocks must agree** to within a minute, as machines that set their clocks over the network do. Otherwise two copies can send the same message.
-- **The store must allow it.** Firestore does. The embedded file does not, because only one process can open it.
+- **The store must allow it.** Firestore and Postgres do. The embedded file does not, because only one process can open it.
 - **Setup mode runs as one copy.** The setup page keeps in memory the credentials of a new GitHub App and a new Slack App, the states of GitHub's manifest flow and of the Slack App's install, and what each half has done since PullCue started. It also keeps what was done in the data store, never a credential, in one record that a second copy would overwrite. See [implementation.md](implementation.md#setup-mode).
 
 What makes this safe is in [implementation.md](implementation.md#running-more-than-one-copy).
@@ -419,6 +421,9 @@ The Secret column says which file a variable belongs in. The setup page's GitHub
 | `PULLCUE_GITHUB_OWNER` | No | Organisation or personal account that will own the app. Used only by the setup page |
 | `PULLCUE_STORE_URL` | No | Storage backend. Unset means an embedded file, `pullcue.db`, in the working directory |
 | `PULLCUE_FIRESTORE_CREDENTIALS_FILE` | No | Path to a Google credentials file, for a Firestore store off Google Cloud. The file itself is a secret. Unset means Google's standard discovery |
+| `PULLCUE_POSTGRES_PASSWORD` | Yes | Password of the database user, for a Postgres store |
+| `PULLCUE_POSTGRES_AUTH` | No | How PullCue signs in to a Postgres store. `password`, the default, or `google-iam` for IAM login on Cloud SQL |
+| `PULLCUE_POSTGRES_GOOGLE_CREDENTIALS_FILE` | No | Path to a Google credentials file, for IAM login off Google Cloud. The file itself is a secret. Unset means Google's standard discovery |
 | `PULLCUE_LISTEN_ADDR` | No | Address and port to listen on. Defaults to `:8080` |
 | `PULLCUE_STATUS_LISTEN_ADDR` | No | Address and port of the status page, which has no sign-in. Defaults to `127.0.0.1:8081` |
 | `PULLCUE_METRICS_LISTEN_ADDR` | No | Address and port that serves metrics for Prometheus, and nothing else, without sign-in. Unset means there is no such port |

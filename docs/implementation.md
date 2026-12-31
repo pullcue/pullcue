@@ -687,7 +687,7 @@ The record `format` says which form the records are in. This version uses format
 - **What counts as newer.** `format` or `converting_to` is above 2, or the record cannot be understood.
 - **What counts as older.** Format 1, or records about pull requests and no `format` record. Only builds from before the first release wrote either. PullCue exits with an error that names the command that removes those records, `go run ./dev/tool remove-prs`, which is not part of a release. The command keeps links, people's settings and rules, and is run while PullCue is stopped.
 - **At startup** PullCue reads the record when it opens the store, and exits with an error if the store is newer, which says to run the later version or restore a backup. It opens the store before it calls GitHub or Slack. Whatever runs PullCue starts it again and again, and each start would otherwise use up calls that the later version needs. Slack allows few new Socket Mode connections a minute.
-- **While it runs** PullCue reads the record once a minute, and stops with the same error, as it does for a shutdown: work in hand has 30 seconds to finish. This matters for several copies on Firestore, since only one process can open the file. A reading that fails is logged and made again a minute later, and does not stop PullCue.
+- **While it runs** PullCue reads the record once a minute, and stops with the same error, as it does for a shutdown: work in hand has 30 seconds to finish. This matters for several copies on Firestore or Postgres, since only one process can open the file. A reading that fails is logged and made again a minute later, and does not stop PullCue.
 - **What a later version must do.** It writes `converting_to`, and then waits before it changes any record, long enough for every earlier copy to have stopped. That is a minute for the check, another for one reading that failed, and up to about 40 seconds for the work in hand, so three minutes.
 - **In [setup mode](#the-data-store-in-setup-mode)** a store of another format counts as one that cannot be opened, and the setup page gives the reason. A store already open there is not checked again.
 - **`copy-store`** stops before it copies anything if either store is of another format.
@@ -717,7 +717,37 @@ Cloud Firestore, through its REST API with `net/http`:
 - **Credentials.** `PULLCUE_FIRESTORE_CREDENTIALS_FILE` names a Google credentials file. Unset, PullCue uses Google's standard discovery: `GOOGLE_APPLICATION_CREDENTIALS`, then gcloud's well-known file, then the identity of the machine on Google Cloud. Tokens have the scope `https://www.googleapis.com/auth/datastore` and are refreshed by `golang.org/x/oauth2`. A request for one with a credentials file may take 10 seconds, like a call to Firestore, because every call waits while a new token is fetched. If the token service does not answer, the calls that wait ask for a token one after another, so a call can wait for several of these requests. A connection to Firestore or to the token service that has died is [given up](#connections-that-die).
 - **The emulator.** With `FIRESTORE_EMULATOR_HOST` set, PullCue talks to Google's emulator at that address over plain HTTP, with no credentials, and logs a warning that it does.
 
-One shared test suite runs against every backend. The Firestore backend is tested against Google's Firestore emulator.
+Postgres, through the driver `pgx`:
+
+- pgx is pure Go, so the binary stays static.
+- **One table,** `pullcue_records`, with its primary key's index and nothing else. PullCue never alters or drops it.
+
+  | Column | Holds |
+  |---|---|
+  | `key` | The record's key, as text. It is the primary key, and its collation `"C"` orders keys by their bytes, which is the order in which every backend returns a list |
+  | `value` | The record's JSON as text, byte for byte |
+  | `version` | A random UUID, made for each write |
+  | `expires` | The time after which the record may be removed, to the microsecond, and null when the record is kept |
+
+- **Each operation is one statement,** which Postgres commits by itself. Create is an insert that does nothing if the key is there, and a Put without a version is an insert that replaces the row. A Put with a version is an update that also names the version. If it reaches no row, the record has changed or gone, and that is a conflict.
+- **Why the version is random.** A counter in the row would start again when a record is deleted and created again. A copy of PullCue that still held an old version could then write over the new record.
+- **Read committed.** PullCue sets this isolation on every connection. A Put with a version that has waited for another writer then looks at the row again, finds the other version and writes nothing. In a stricter isolation, Postgres would answer it with an error.
+- **List and the expiry query are read in pages** of 500, each a statement of its own. No index serves the expiry query, which runs once a day.
+- **At most 4 connections** for each copy of PullCue. An operation has 10 seconds, with the wait for a connection, and opening a connection has 15, or what `connect_timeout` in the address says. If the server does not take the connection within 5, PullCue gives up sooner.
+- **A connection that has died** is found by a test, before an operation uses one that has been idle. The test has 2 seconds, and the connections are tested one after another. An operation that finds all 4 dead therefore takes about 8 seconds, and then succeeds on a new one.
+- **No statement is sent twice.** One that ran out of time, or whose connection broke, returns an error, but Postgres may have carried it out all the same. It is the same with a call to Firestore whose answer is lost.
+- **The check when the store opens** goes from the address to the rows, and the error says which step failed:
+  1. The address can be read, has no password and has only the parameters that PullCue accepts. None of Postgres's own environment variables, such as `PGHOST`, has a value, because the driver would use them.
+  2. A connection opens.
+  3. The server is Postgres 15 or later and not a replica, and the database has the encoding UTF8.
+  4. The table is there, or PullCue creates it. Two copies that start together can both try, and Postgres can refuse one of them. PullCue therefore looks for the table again after a failure.
+  5. The table is an ordinary, logged table with the four columns, the primary key and the collation.
+  6. PullCue can add a row, read it, change it and delete it. It does so in a transaction that it rolls back.
+- **IAM login on Cloud SQL.** With `PULLCUE_POSTGRES_AUTH=google-iam`, the password of each new connection is a Google token with the scope `https://www.googleapis.com/auth/sqlservice.login`. A token is used again for as long as it has more than a minute left. A connection that is open when its token ends is left alone, because Cloud SQL leaves it open too. The credentials are found as for Firestore, with `PULLCUE_POSTGRES_GOOGLE_CREDENTIALS_FILE` in place of Firestore's variable. PullCue refuses an address with which the driver would not check the server's certificate, because a machine that answered in the instance's place would be given the token. When a token cannot be had while PullCue runs, it logs a warning, at most once in 5 minutes.
+- **An unencrypted connection** to another machine is logged as a warning.
+- **What Postgres has to guarantee.** What a person or a channel has been told is in the store, so a database that loses writes it has confirmed can make PullCue tell something twice. This can happen with `synchronous_commit` off, after a failover to a standby with asynchronous replication, and after a backup is restored. PullCue refuses a table that is not logged, and sees none of the others.
+
+One shared test suite runs against every backend. The Firestore backend is tested against Google's Firestore emulator, and the Postgres backend against Postgres 15 and the newest release, in a container.
 
 ### Removing old records
 
@@ -745,7 +775,7 @@ Records are removed in two ways: at once when an event makes them pointless, and
 - **Put and Create take an optional expiry time.** It marks when a record may be removed.
 - **A PR's expiry is on its own record alone.** Each save of the record sets it: 30 days after the close time GitHub gives if the PR is closed or merged, and none if it is open. When the time has passed, the sweep deletes what the PR's destinations have been shown and its pointers, and the record last. Nothing names every commit that has been the PR's head, so the sweep lists the pointers of the PR's repository, once for all the PRs that it deletes there. The record goes last, so that a sweep that fails part-way is finished by the next. A PR that has been opened again meanwhile is left alone.
 - **The sweep is a List and some Deletes.** It reads each kind of record that can expire (used linking states, queue entries, destinations, uninstalled installations, the setup progress, the records of pull requests, and three kinds that only PullCue 0.1.0 wrote) and deletes those past their time. It needs nothing new from a backend. It runs at startup and then once a day, so that a PullCue restarted more often than daily still sweeps. A sweep that fails is logged and carries on at the next one.
-- **A backend may find its expired records itself.** A backend that can query by expiry returns the keys of the expired records, and the sweep then deletes those under the expiring prefixes. The only other records it reads are those that go with an expired PR, and the expired record of a PR once more, because it may have been used again meanwhile. Firestore does this with one query, since every record read there is charged. The bbolt file is listed as above.
+- **A backend may find its expired records itself.** A backend that can query by expiry returns the keys of the expired records, and the sweep then deletes those under the expiring prefixes. The only other records it reads are those that go with an expired PR, and the expired record of a PR once more, because it may have been used again meanwhile. Firestore does this with one query, since every record read there is charged, and so does Postgres. The bbolt file is listed as above.
 - **Expiry is housekeeping, not logic.** A record may outlive its expiry time by a day or more. PullCue never relies on a record having gone. Where a time limit matters, as with a linking state, the setup progress or the post-merge window, PullCue checks the time itself.
 
 An open PR is kept for as long as it is open. A PR reopened after its records were swept is treated as new.
@@ -1326,10 +1356,10 @@ Setup mode serves the paths [HTTP paths](#http-paths) gives it and nothing else.
 
 PullCue opens the store that `PULLCUE_STORE_URL` names with the same call in both modes: in setup mode after the startup checks, and otherwise before them. Without the setup token, a store that cannot be opened stops PullCue. In setup mode PullCue logs `the data store could not be opened, and setup goes on without it`, with the store's name and the reason, and carries on.
 
-- **The setup home has a section for it,** "Data store", below the two cards. It says "Working" and names the store: the file by its absolute path, the Firestore database and its project, or memory. For a file it adds that the file has to be on a disk that is kept when PullCue is restarted or upgraded. Or it says "Cannot be opened", with the same reason as the log. In each case it links to the install page's section on changing to the other store.
+- **The setup home has a section for it,** "Data store", below the two cards. It says "Working" and names the store: the file by its absolute path, the Firestore database and its project, the Postgres database with its server and user, or memory. For a file it adds that the file has to be on a disk that is kept when PullCue is restarted or upgraded. Or it says "Cannot be opened", with the same reason as the log. In each case it links to the install page's section on changing to another store.
 - **It is tried again each time the home is drawn** while it is not open, after the checks of the halves and within the 15 seconds they share. It is tried too when "I have saved it" is clicked on a page from before a restart, so that the click is not lost. If the time runs out, the home gives the reason of the try before. PullCue logs `the data store is open now` when a later try succeeds.
 - **One try at a time.** Two pages drawn at once wait for the same try, because a second open of a bbolt file in one process fails. A page stops waiting when its time runs out, and the start after 30 seconds. The try goes on, since getting a token from Google cannot be interrupted, and the store is open if it succeeds. In setup mode each request for a token is limited to 10 seconds, so that a token service that does not answer is given as the reason.
-- **Opening it has the effects it has in normal mode.** The file is created if there is none, and locked until PullCue stops. With Firestore, one document is written and deleted.
+- **Opening it has the effects it has in normal mode.** The file is created if there is none, and locked until PullCue stops. With Firestore, one document is written and deleted. With Postgres, the table is created if there is none and PullCue may create it.
 
 ### The setup progress
 
@@ -1718,6 +1748,7 @@ These are the only things that run without an event:
 - **What Slack answers in an incident.** If it answers `internal_error` or `fatal_error` to many requests while it is in trouble, the notifications that get them are lost. The log and the status page's count of refused notifications would show it.
 - **The times in GitHub's payloads.** Whether each field that [Late notifications](#late-notifications) reads holds the time of its event, for every action PullCue handles, has not been checked against real deliveries.
 - **A chat platform other than Slack.** The operations in [The chat platform](#the-chat-platform) were drawn from what Slack does and have not been checked against any other platform. One gap is known: a platform that cannot do the `thread_channel` or `emoji` mode has no way to say so. That is left until a second platform needs it.
+- **IAM login on Cloud SQL.** On 2026-12-31 a small program signed in to Cloud SQL as PullCue does, with the same driver: from a VM and from GKE, with `verify-ca` and with `verify-full`. PullCue itself has not been tried on Cloud SQL. Neither have a credentials file and the Cloud SQL Auth Proxy with IAM login.
 - **Embedded store library.** bbolt is used. It has not been compared in depth with the alternatives.
 - **Retention period.** 30 days after a PR closes is a proposal. It may need to be configurable.
 
@@ -1733,4 +1764,6 @@ These are the only things that run without an event:
 - [Handling user interaction in Slack apps](https://docs.slack.dev/interactivity/handling-user-interaction)
 - [Developing Slack apps for Enterprise orgs](https://docs.slack.dev/enterprise/developing-for-enterprise-orgs/)
 - [bbolt](https://github.com/etcd-io/bbolt)
+- [pgx](https://github.com/jackc/pgx)
+- [Cloud SQL: IAM authentication](https://cloud.google.com/sql/docs/postgres/iam-authentication)
 - [GitHub changelog: SAMLIdentity GraphQL object supports read scope](https://github.blog/changelog/2023-03-30-samlidentity-graphql-object-now-supports-read-scope)

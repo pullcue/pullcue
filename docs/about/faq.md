@@ -58,11 +58,11 @@ No. Its Slack App has no permission to read messages. It can post, add reactions
 
 ### Does PullCue Core send anything to the people who make it?
 
-No. PullCue connects to GitHub, to Slack and to your data store, and to nothing else. The icons in its Slack messages are images at pullcue.dev, which Slack loads. See [What PullCue connects to](security.md#what-pullcue-connects-to).
+No. PullCue connects to GitHub, to Slack and to your data store, and to nothing else. If the data store is in Google Cloud, PullCue also gets the token that it signs in with from Google. The icons in its Slack messages are images at pullcue.dev, which Slack loads. See [What PullCue connects to](security.md#what-pullcue-connects-to).
 
 ### What does PullCue store?
 
-Account links, each person's notification settings, the notifications set up in channels, and a record of each pull request: its title, the start of its description, its labels, the names of its author and reviewers, and the start of what a reviewer wrote when they requested changes. It also stores records for its own running, such as which messages it has sent. It stores no credentials, and it deletes a pull request's record 30 days after the pull request closes. All the information is kept on your servers, or in Cloud Firestore in your own Google Cloud project if you choose that. See [What PullCue stores](security.md#what-pullcue-stores).
+Account links, each person's notification settings, the notifications set up in channels, and a record of each pull request: its title, the start of its description, its labels, the names of its author and reviewers, and the start of what a reviewer wrote when they requested changes. It also stores records for its own running, such as which messages it has sent. It stores no credentials, and it deletes a pull request's record 30 days after the pull request closes. All the information is kept on your servers, in a Postgres database that you run, or in Cloud Firestore in your own Google Cloud project, whichever you choose. See [What PullCue stores](security.md#what-pullcue-stores).
 
 ### What does PullCue learn when I connect my GitHub account?
 
@@ -96,7 +96,7 @@ They are sent within a few minutes after it starts again. PullCue asks GitHub wh
 
 ### Do we need more than one replica of PullCue Core?
 
-No. After a restart, PullCue [catches up on what it missed](../installation/maintenance.md#stopping-and-restarting). Two or more replicas remove the gap while one restarts. They need Cloud Firestore as the data store, because they cannot share a single file. See [Choose a data store](../installation/datastore.md).
+No. After a restart, PullCue [catches up on what it missed](../installation/maintenance.md#stopping-and-restarting). Two or more replicas remove the gap while one restarts. They need Cloud Firestore or Postgres as the data store, because they cannot share a single file. See [Choose a data store](../installation/datastore.md).
 
 ### Who administers PullCue in Slack?
 

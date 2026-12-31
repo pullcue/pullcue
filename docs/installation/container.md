@@ -49,7 +49,7 @@ Use the latest version from the [releases page](https://github.com/pullcue/pullc
 - **Port 8080** is plain HTTP, and the setup page shows secrets, so only a reverse proxy on this host should reach it. If the proxy runs on another machine, publish it as `-p 8080:8080` and close the port in your firewall to everything but the proxy. If PullCue [serves HTTPS itself](network.md#https), publish it as `-p 8080:8080`.
 - **Port 8081** always keeps the `127.0.0.1:`. The status page there has no sign-in, and without that address Docker offers the page to every machine that can reach the host.
 
-The volume at `/data` holds `pullcue.db`, PullCue's [data](datastore-file.md). Keep it when you replace the container. With [Firestore](datastore-firestore.md) no volume is needed.
+The volume at `/data` holds `pullcue.db`, PullCue's [data](datastore-file.md). Keep it when you replace the container. With [Firestore](datastore-firestore.md) or [Postgres](datastore-postgres.md) no volume is needed.
 
 ## 3. Check that it is in setup mode
 

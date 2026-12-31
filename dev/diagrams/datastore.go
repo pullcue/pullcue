@@ -12,23 +12,25 @@ var dataStore = diagram{
 	},
 	parts: []part{
 		figure{
-			height: 210,
-			alt:    "Any part of PullCue reads and writes through the records package, which uses the store, which keeps its data in a file on disk or in Cloud Firestore.",
+			height: 250,
+			alt:    "Any part of PullCue reads and writes through the records package, which uses the store, which keeps its data in a file on disk, in Cloud Firestore or in Postgres.",
 			draw: func(d *drawing) {
-				caller := d.box(rect{left, 50, 230, 110}, inside, 0, "Any part of PullCue", "the pass, the worker, the screens")
-				records := d.box(rect{380, 50, 230, 110}, inside, 0, "Records", "has the shape and key of each kind of record")
-				store := d.box(rect{740, 50, 230, 110}, inside, 0, "Store", "get, put, create, delete, list")
-				file := d.box(rect{right - 230, 24, 230, 66}, stored, 0, "A file on disk", "bbolt, the default")
-				firestore := d.box(rect{right - 230, 120, 230, 66}, stored, 0, "Cloud Firestore", "over HTTPS")
+				caller := d.box(rect{left, 70, 230, 110}, inside, 0, "Any part of PullCue", "the pass, the worker, the screens")
+				records := d.box(rect{380, 70, 230, 110}, inside, 0, "Records", "has the shape and key of each kind of record")
+				store := d.box(rect{740, 70, 230, 110}, inside, 0, "Store", "get, put, create, delete, list")
+				file := d.box(rect{right - 230, 20, 230, 62}, stored, 0, "A file on disk", "bbolt, the default")
+				firestore := d.box(rect{right - 230, 94, 230, 62}, stored, 0, "Cloud Firestore", "over HTTPS")
+				postgres := d.box(rect{right - 230, 168, 230, 62}, stored, 0, "Postgres", "one table")
 
 				d.pair(caller, records, caller, "a PR to save", "a PR read")
 				d.pair(records, store, records, "key + JSON", "JSON, version")
 				const fork = 1080
 				d.arrow(point{fork, store.midY()}, point{store.right(), store.midY()})
-				d.line(point{fork, file.midY()}, point{fork, firestore.midY()})
+				d.line(point{fork, file.midY()}, point{fork, postgres.midY()})
 				d.arrow(point{fork, file.midY()}, point{file.x, file.midY()})
 				d.arrow(point{fork, firestore.midY()}, point{firestore.x, firestore.midY()})
-				d.label((store.right()+fork)/2, store.midY()-26, "middle", "one or the|other")
+				d.arrow(point{fork, postgres.midY()}, point{postgres.x, postgres.midY()})
+				d.label((store.right()+fork)/2, store.midY()-26, "middle", "one of|the three")
 			},
 		},
 		heading("What is kept, who writes it and who reads it back"),
@@ -60,7 +62,7 @@ var dataStore = diagram{
 		},
 		notes{
 			{0, "Saving without losing a change", "Every record is read with a version. A save can say “only if it is still that version”. If someone else saved first, PullCue reads it again and starts over."},
-			{0, "Why several copies are safe", "That check is how two copies of PullCue avoid sending the same message. Several copies need Firestore, because only one process can open the file."},
+			{0, "Why several copies are safe", "That check is how two copies of PullCue avoid sending the same message. Several copies need Firestore or Postgres, because only one process can open the file."},
 			{0, "What is not shown", "Short-lived bookkeeping, such as reservations, the time of the last round and alerts. Most of it has an expiry, and a daily sweep clears it."},
 			{0, "What is never stored", "Tokens, keys and other secrets. Those come from the configuration."},
 		},

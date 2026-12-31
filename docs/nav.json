@@ -4,7 +4,7 @@
     "groups": [
       { "title": "Overview", "pages": ["index", "ai-agent"] },
       { "title": "Deploy", "pages": ["kubernetes", "container", "standalone"] },
-      { "title": "Data store", "pages": ["datastore", "datastore-file", "datastore-firestore"] },
+      { "title": "Data store", "pages": ["datastore", "datastore-file", "datastore-firestore", "datastore-postgres"] },
       { "title": "Create the apps", "pages": ["github-app", "github-app-manual", "slack-app"] },
       { "title": "Add the secrets", "pages": ["secrets", "secrets-kubectl", "secrets-doppler", "secrets-env-file", "secrets-other"] },
       { "title": "Finish", "pages": ["verify", "status-page", "alerts", "metrics", "grafana", "grafana-logs"] },

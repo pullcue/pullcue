@@ -42,7 +42,7 @@ PullCue connects out to:
 
 - **GitHub,** over HTTPS: its API at `api.github.com`, and `github.com` itself, which PullCue calls when a person links their GitHub account or signs in to see the status page, and to check an enterprise's name on the setup page. With GitHub Enterprise Server, both are your server, and the name is not checked.
 - **Slack's API,** over HTTPS, and a websocket to Slack that it keeps open. Slack's events and commands arrive over that websocket, which is why Slack needs no route in to you.
-- **Your data store,** if you use one other than the built-in file. [Cloud Firestore](datastore-firestore.md) is `firestore.googleapis.com`, over HTTPS. With a key file, PullCue also gets its tokens from `oauth2.googleapis.com`.
+- **Your data store,** if you use one other than the built-in file. [Cloud Firestore](datastore-firestore.md) is `firestore.googleapis.com`, over HTTPS. With a key file, PullCue also gets its tokens from `oauth2.googleapis.com`. [Postgres](datastore-postgres.md) is your own server, on the port in the store's address, usually 5432. With IAM login on Cloud SQL, PullCue also gets tokens from Google: on Google Cloud from the machine's metadata server, and with a key file from `oauth2.googleapis.com`.
 
 ## HTTPS
 

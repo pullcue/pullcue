@@ -17,7 +17,7 @@ Most installs do not need Firestore, and [Choose a data store](datastore.md) say
 
 PullCue is out of action for part of that time. It keeps working through steps 1 to 3, except on a Compute Engine VM, which step 3 stops for a minute or two. From step 4 until step 6 is done, PullCue sends no notifications and `/pullcue` does not answer. When it starts work again, it asks GitHub what changed and sends the notifications that are still due. Anything that happened more than 30 minutes earlier [comes in one list](maintenance.md#stopping-and-restarting), so do steps 4 to 6 in one sitting, to keep the stop short. Notifications that were still waiting to be sent are copied with the rest of the data, and are dropped once they have waited 24 hours.
 
-**If you are installing PullCue,** there is no data to move, so steps 1 to 4 are enough. Do them straight after you deploy PullCue, before you create the GitHub App and the Slack App, because the setup page keeps its record of the two in the data store, and a record made in the file is not in Firestore. On Kubernetes, start from [If you chose Firestore](kubernetes.md#if-you-chose-firestore) instead, which sets Firestore up before the chart is installed.
+**If you are installing PullCue,** there is no data to move, so steps 1 to 4 are enough. Do them straight after you deploy PullCue, before you create the GitHub App and the Slack App, because the setup page keeps its record of the two in the data store, and a record made in the file is not in Firestore. On Kubernetes, start from [If you chose Firestore or Postgres](kubernetes.md#if-you-chose-firestore-or-postgres) instead, which sets Firestore up before the chart is installed.
 
 ## Before you start
 

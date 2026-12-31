@@ -79,7 +79,7 @@ serviceAccount:
   # Defaults to the release's name.
   name: ""
   # Annotations for the service account the chart creates, such as a cloud
-  # identity for Firestore.
+  # identity for Firestore or Cloud SQL.
   annotations: {}
 
 # The container's resources: small requests, and a memory limit with room for
@@ -114,6 +114,6 @@ securityContext:
       - ALL
 
 # Extra volumes for the pod and their mounts in the container, for secrets
-# mounted as files.
+# and certificates mounted as files.
 extraVolumes: []
 extraVolumeMounts: []

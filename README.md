@@ -30,7 +30,7 @@ It is one small program, and you can run it:
 - **As a container**, with Docker, Podman or another orchestrator.
 - **On a Linux server**, from a deb or rpm package or a tarball. This is also the quickest way to try it on your own machine.
 
-Only GitHub needs to reach PullCue. Slack is reached over an outgoing connection, so nothing else is exposed. One copy is enough for most teams. With Cloud Firestore as its data store, several copies can run side by side.
+Only GitHub needs to reach PullCue. Slack is reached over an outgoing connection, so nothing else is exposed. One copy is enough for most teams. With Cloud Firestore or Postgres as its data store, several copies can run side by side.
 
 It works the same for one personal repository on a free Slack workspace as for several GitHub organisations on Slack Enterprise Grid. No paid plan is needed.
 

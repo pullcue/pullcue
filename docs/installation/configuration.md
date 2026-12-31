@@ -42,12 +42,12 @@ The setup token alone decides the mode. While it is set, PullCue serves the setu
 
 ### Postgres
 
-Used only when `PULLCUE_STORE_URL` names a Postgres database. PullCue signs in with a password, or on Cloud SQL with IAM login and no password. If one of these is set with another store, PullCue names it and exits.
+Used only when `PULLCUE_STORE_URL` names a Postgres database. PullCue signs in with a password, or on Cloud SQL with IAM login and no password. If one of these is set with another store, PullCue names it and exits. [Keep the data in Postgres](datastore-postgres.md) has the steps.
 
 | Variable | Secret | Purpose |
 |---|---|---|
 | `PULLCUE_POSTGRES_PASSWORD` | Yes | The password of the user in `PULLCUE_STORE_URL`. It never goes in the address: PullCue refuses an address that has a password in it |
-| `PULLCUE_POSTGRES_AUTH` | No | How PullCue signs in. `password` is the default. With `google-iam` it signs in to Cloud SQL as a Google service account. Each new connection signs in with an access token from Google. PullCue asks for a new token when the one it has is about to end. See [IAM login on Cloud SQL](#iam-login-on-cloud-sql) |
+| `PULLCUE_POSTGRES_AUTH` | No | How PullCue signs in. `password` is the default. With `google-iam` it signs in to Cloud SQL as a Google service account, with a token that it asks Google for. The address then needs `sslmode=verify-ca` or `sslmode=verify-full`. See [IAM login on Cloud SQL](datastore-postgres.md#with-iam-login-on-cloud-sql) |
 | `PULLCUE_POSTGRES_GOOGLE_CREDENTIALS_FILE` | No | The path of a Google credentials file, for `google-iam` off Google Cloud. The file itself is a secret. Unset, Google's standard discovery is used |
 
 ### Optional
@@ -114,19 +114,17 @@ On Kubernetes there are usually no files, and everything comes from the environm
 
 ## Data
 
-PullCue keeps a small amount of data: account links, each person's notification settings, the notifications set up in channels, and a record of open pull requests, the notifications waiting and sent for them, the [alerts](alerts.md) posted, and for 30 days the name of any account that PullCue uninstalled itself from because it does not own the GitHub App. During setup it also keeps [what was done on the setup page](datastore.md#what-the-setup-page-keeps). It keeps no credentials there. [Choose a data store](datastore.md) compares the two stores.
+PullCue keeps a small amount of data: account links, each person's notification settings, the notifications set up in channels, and a record of open pull requests, the notifications waiting and sent for them, the [alerts](alerts.md) posted, and for 30 days the name of any account that PullCue uninstalled itself from because it does not own the GitHub App. During setup it also keeps [what was done on the setup page](datastore.md#what-the-setup-page-keeps). It keeps no credentials there. [Choose a data store](datastore.md) compares the three stores.
 
 | Store | `PULLCUE_STORE_URL` | Notes |
 |---|---|---|
 | A built-in file | `file:pullcue.db`, the default | One copy of PullCue only, with a disk that outlives it. On Kubernetes it needs a PersistentVolumeClaim (PVC), which the Helm chart creates. See [Keep the data in the built-in file](datastore-file.md) |
 | Cloud Firestore | `firestore://<project>`, or `firestore://<project>/<database>` for a database with a name of its own | Allows more than one copy of PullCue. Credentials are found the standard Google Cloud way, so on Google Cloud no secret is needed. See [Keep the data in Firestore](datastore-firestore.md) |
-| Postgres 15 or later | `postgres://<user>@<host>:<port>/<database>`. `postgresql://` works too, and the port is 5432 if you leave it out | Allows more than one copy of PullCue. PullCue signs in with a password, or with [IAM login on Cloud SQL](#iam-login-on-cloud-sql). See [The address of a Postgres database](#the-address-of-a-postgres-database) |
+| Postgres 15 or later | `postgres://<user>@<host>:<port>/<database>`. `postgresql://` works too, and the port is 5432 if you leave it out | Allows more than one copy of PullCue. PullCue signs in with a password, or with [IAM login on Cloud SQL](datastore-postgres.md#with-iam-login-on-cloud-sql). See [Keep the data in Postgres](datastore-postgres.md) |
 
 ### The address of a Postgres database
 
-PullCue keeps its data in one table, `pullcue_records`, and creates it when it starts if the user has the right to create tables. The database must have the encoding UTF8.
-
-Write `%40` for an `@` in the user's name. After a `?`, the address can have these parameters, separated by `&`. PullCue refuses an address with any other:
+`PULLCUE_STORE_URL` has the form `postgres://<user>@<host>:<port>/<database>`. Write `%40` for an `@` in the user's name. After a `?`, the address can have these parameters, separated by `&`. PullCue refuses an address with any other:
 
 | Parameter | Purpose |
 |---|---|
@@ -139,23 +137,11 @@ Write `%40` for an `@` in the user's name. After a `?`, the address can have the
 
 PullCue does not use Postgres's own environment variables, such as `PGHOST` and `PGPASSWORD`, and refuses to open the database while one of them has a value.
 
-### IAM login on Cloud SQL
-
-With `PULLCUE_POSTGRES_AUTH=google-iam`, PullCue signs in to the instance as a Google service account, and needs no password and no proxy.
-
-- **The instance** has the flag `cloudsql.iam_authentication` turned on.
-- **The service account** is a database user of the instance, of the type `cloud_iam_service_account`, and has the role `roles/cloudsql.instanceUser`.
-- **The user in the address** is the service account's email address without `.gserviceaccount.com`, such as `pullcue%40my-project.iam`.
-- **The server's certificate must be checked**, because PullCue sends the server a token that can sign in as the service account. The address needs `sslmode=verify-ca` or `sslmode=verify-full`, and `sslrootcert` with the path of the instance's CA certificate. PullCue refuses an address with which the certificate would not be checked.
-- **The credentials** are those of the machine on Google Cloud. A VM needs the access scope `cloud-platform`. Anywhere else, `PULLCUE_POSTGRES_GOOGLE_CREDENTIALS_FILE` names a credentials file.
-
-For `verify-full`, the host is the instance's `dnsName` as `gcloud sql instances describe` prints it, with the dot at its end.
-
 ### More than one copy
 
 One copy of PullCue is enough for any size of organisation. After a restart, PullCue [catches up on what it missed](maintenance.md#stopping-and-restarting).
 
-To have no gap at all during a restart, run two or more copies with a store that allows it. The copies need no coordination, and only one of them sends each notification. Their clocks must agree to within a minute, which they do on machines that set their clocks over the network. On Kubernetes, set these in `values.yaml`, with the address under the `settings` that is there:
+To have no gap at all during a restart, run two or more copies, with Firestore or Postgres as the data store. The copies need no coordination, and only one of them sends each notification. Their clocks must agree to within a minute, which they do on machines that set their clocks over the network. On Kubernetes, set these in `values.yaml`, with your store's address under the `settings` that is there:
 
 ```yaml
 settings:
@@ -184,7 +170,7 @@ Two limits apply:
 | `image.tag` | The chart's version | The image's tag |
 | `image.digest` | None | Pins the image to a digest, such as `sha256:...`, and the tag is then not used. Change it at every upgrade, or the new chart runs the old image |
 | `replicaCount` | `1` | Copies of PullCue. More than one needs a store that allows it |
-| `persistence.enabled` | `true` | A volume for the built-in data file. Without it the file cannot be written, so set `false` only with another store. Changing it to `false` deletes the volume claim, and `pullcue.db` with it, so [copy the data](datastore-firestore.md#5-copy-the-data) first |
+| `persistence.enabled` | `true` | A volume for the built-in data file. Without it the file cannot be written, so set `false` only with another store. Changing it to `false` deletes the volume claim, and `pullcue.db` with it, so copy the data to the other store first, as the page for [Firestore](datastore-firestore.md#5-copy-the-data) or [Postgres](datastore-postgres.md#5-copy-the-data) says |
 | `persistence.size` | `1Gi` | The volume's size |
 | `persistence.storageClass` | The cluster's default | The volume's storage class |
 | `ingress.enabled` | `false` | Create an Ingress routing `/github/` and `/setup`, and `/status` too when `settings` has `PULLCUE_STATUS_GITHUB_TEAM`. See [The status page at your address](kubernetes.md#the-status-page-at-your-address) |
@@ -199,10 +185,10 @@ Two limits apply:
 | `podLabels` | Empty | Extra labels for the pod. The install fails if they include `app.kubernetes.io/name` or `app.kubernetes.io/instance`, by which the Deployment and the Service find the pod |
 | `serviceAccount.create` | `true` | Create a service account for the pod. Set `false` to use one that already exists. Changing it to `false` deletes the one the chart created |
 | `serviceAccount.name` | The release's name | The name of the service account, whether the chart creates it or not |
-| `serviceAccount.annotations` | Empty | Annotations for the service account, such as a cloud identity for Firestore. They are added only to one the chart creates |
+| `serviceAccount.annotations` | Empty | Annotations for the service account, such as a cloud identity for Firestore or Cloud SQL. They are added only to one the chart creates |
 | `resources` | Requests of `10m` CPU and `64Mi` memory, and a memory limit of `512Mi` | The container's resources. The memory limit leaves room for many large webhooks arriving at once. There is no CPU limit. Your values are merged with these, so a memory request above `512Mi` needs a larger limit too. `limits: null` removes the limit |
 | `nodeSelector` | Empty | Labels a node must have for the pod to run on it |
 | `tolerations` | Empty | Taints of nodes that the pod tolerates |
 | `podSecurityContext` | Runs as the user and group `65532`, never as root, with the `RuntimeDefault` seccomp profile. The volume gets the group `65532` | The pod's security settings. Your values are merged with these, and `null` removes one, such as `runAsUser: null` |
 | `securityContext` | No privilege escalation, a read-only root file system and no capabilities | The container's security settings, merged in the same way. With the defaults of both, the pod passes Kubernetes' restricted Pod Security Standard |
-| `extraVolumes`, `extraVolumeMounts` | Empty | Extra volumes, for secrets mounted as files |
+| `extraVolumes`, `extraVolumeMounts` | Empty | Extra volumes, for secrets and certificates mounted as files |

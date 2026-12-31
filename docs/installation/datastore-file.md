@@ -2,7 +2,7 @@
 
 The built-in file is PullCue's default data store. PullCue keeps all its data in one file, `pullcue.db`, which it creates the first time it starts. There is no database to run and nothing to set up, because each way of deploying PullCue already gives the file a place. This page says where the file is and how to look after it.
 
-The other store is [Cloud Firestore](datastore-firestore.md). [Choose a data store](datastore.md) compares the two.
+The other stores are [Cloud Firestore](datastore-firestore.md) and [Postgres](datastore-postgres.md). [Choose a data store](datastore.md) compares the three.
 
 ## Where the file is
 
@@ -25,7 +25,7 @@ Only one PullCue process can have the file open. A second one started on the sam
 
 One copy is enough for any size of organisation. After a restart, PullCue [catches up on what it missed](maintenance.md#stopping-and-restarting).
 
-To run more than one copy, [keep the data in Firestore](datastore-firestore.md).
+To run more than one copy, keep the data in [Firestore](datastore-firestore.md) or in [Postgres](datastore-postgres.md).
 
 ## On Kubernetes
 
@@ -39,7 +39,7 @@ With the chart:
 - **An upgrade stops the old pod before it starts the new one,** since the two cannot share the file. PullCue catches up on what it missed in between.
 - **A `replicaCount` above 1 is refused** while `persistence.enabled` is true.
 - **A deleted pod's replacement may restart a few times.** Kubernetes starts it before the old pod has stopped, so it finds the file open and exits, until the file is free. This takes a minute or two. In setup mode it does not exit. Load the setup page again once the old pod has stopped.
-- **The volume belongs to the release.** `helm uninstall` deletes the PersistentVolumeClaim, and so does setting `persistence.enabled` to `false`. Back the file up first, or [move the data](#moving-to-firestore) and check the copy.
+- **The volume belongs to the release.** `helm uninstall` deletes the PersistentVolumeClaim, and so does setting `persistence.enabled` to `false`. Back the file up first, or [move the data](#moving-to-another-store) and check the copy.
 
 ## Backing up
 
@@ -47,6 +47,6 @@ Stop PullCue, copy `pullcue.db`, and start PullCue again. On Kubernetes, snapsho
 
 If the file is lost, PullCue still starts with an empty one. People link their accounts again, subscribe to their repositories again, and set up their channel notifications again. See [Backing up](maintenance.md#backing-up).
 
-## Moving to Firestore
+## Moving to another store
 
-Put PullCue back in setup mode with the Firestore database, check on the setup page that it works, then copy the data across with `pullcue copy-store`. [Keep the data in Firestore](datastore-firestore.md) has the steps.
+Put PullCue back in setup mode with the address of the Firestore or Postgres database, check on the setup page that it works, then copy the data across with `pullcue copy-store`. [Keep the data in Firestore](datastore-firestore.md) and [Keep the data in Postgres](datastore-postgres.md) have the steps.

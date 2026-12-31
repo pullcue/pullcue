@@ -7,7 +7,7 @@ This page installs PullCue with its Helm chart. At the end PullCue is running in
 - A cluster, with `kubectl` and Helm 3.8 or later.
 - An ingress controller that serves HTTPS for your address, for example ingress-nginx with cert-manager. If you route traffic another way, see [Using your own ingress](#using-your-own-ingress).
 - DNS for your address, such as `pullcue.example.com`, pointing at the ingress.
-- A default storage class. PullCue keeps its data in [one small file](datastore-file.md) on a persistent volume. With [Firestore](datastore-firestore.md) it needs no volume, and no storage class: see [If you chose Firestore](#if-you-chose-firestore).
+- A default storage class. PullCue keeps its data in [one small file](datastore-file.md) on a persistent volume. With [Firestore](datastore-firestore.md) or [Postgres](datastore-postgres.md) it needs no volume, and no storage class: see [If you chose Firestore or Postgres](#if-you-chose-firestore-or-postgres).
 
 ## 1. Create the namespace and the setup token
 
@@ -47,9 +47,11 @@ ingress:
 
 Every value is listed in [Configuration](configuration.md#helm-values).
 
-### If you chose Firestore
+### If you chose Firestore or Postgres
 
-Set Firestore up now, before the install, so that the chart never creates a volume. Follow steps 1 to 3 of [Keep the data in Firestore](datastore-firestore.md), and add these values to `values.yaml`, with the address under the `settings` that is there:
+Set the database up now, before the install, so that the chart never creates a volume.
+
+**For Firestore,** follow steps 1 to 3 of [Keep the data in Firestore](datastore-firestore.md), and add these values to `values.yaml`, with the address under the `settings` that is there:
 
 ```yaml
 settings:
@@ -58,11 +60,18 @@ persistence:
   enabled: false
 ```
 
-Leave out the rest of that page. Step 3 below installs with these values, and there is no data to copy.
+**For Postgres,** follow steps 1 to 3 of [Keep the data in Postgres](datastore-postgres.md). Its step 3 puts the address and the sign-in in `values.yaml`. Then turn the volume off there:
 
-After the install, the setup page has a section "Data store" that says whether PullCue can use the database, and why if it cannot. See [Troubleshooting](troubleshooting.md#firestore).
+```yaml
+persistence:
+  enabled: false
+```
 
-You can also install with the built-in file and change to Firestore later. Until PullCue leaves setup mode, its data file holds only [what was done on the setup page](datastore.md#what-the-setup-page-keeps), so there is nothing you need to move, though a half whose secrets PullCue does not have yet then shows as not set up. Once PullCue has left setup mode, the data has to be copied across before you set `persistence.enabled` to `false`, which deletes the file. [Keep the data in Firestore](datastore-firestore.md) has the steps.
+Leave out the rest of the page you followed. Step 3 below installs with these values, and there is no data to copy.
+
+After the install, the setup page has a section "Data store" that says whether PullCue can use the database, and why if it cannot. Troubleshooting has the reasons for [Firestore](troubleshooting.md#firestore) and for [Postgres](troubleshooting.md#postgres).
+
+You can also install with the built-in file and change to another store later. Until PullCue leaves setup mode, its data file holds only [what was done on the setup page](datastore.md#what-the-setup-page-keeps), so there is nothing you need to move, though a half whose secrets PullCue does not have yet then shows as not set up. Once PullCue has left setup mode, the data has to be copied across before you set `persistence.enabled` to `false`, which deletes the file. Both pages have the steps.
 
 ## 3. Install the chart
 

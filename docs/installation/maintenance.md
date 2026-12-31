@@ -64,6 +64,39 @@ Each rotation follows the same pattern: make the new value, add it to PullCue as
 
 How to add a value is on your store's page: [kubectl](secrets-kubectl.md#replacing-a-block-later), [Doppler](secrets-doppler.md), [env file](secrets-env-file.md), [another secret manager](secrets-other.md).
 
+### The password of a Postgres database
+
+If PullCue [signs in to Postgres with a password](datastore-postgres.md#with-a-password), change it in the database, change `PULLCUE_POSTGRES_PASSWORD` to match, and restart PullCue. Between the first step and the last, PullCue keeps the connections that it has open but cannot open new ones, so do them one right after the other.
+
+### The certificate of a Cloud SQL instance
+
+The certificate that `sslrootcert` names is the one of the instance's certificate authority (CA). Google tells you before it expires, and you then rotate it. PullCue needs the new certificate before the rotation, and reads the file only when it starts:
+
+1. Create the new CA for the instance, and save the certificates of the old and the new one in one file. These commands are for an instance with a CA of its own, which is the default:
+
+   ```sh
+   gcloud sql ssl server-ca-certs create --instance=my-instance
+   gcloud sql ssl server-ca-certs list --instance=my-instance \
+     --format='value(cert)' > postgres-ca.pem
+   ```
+
+2. Put the file in the place of the old one, and restart PullCue. On Kubernetes, that is the ConfigMap `pullcue-postgres-ca`:
+
+   ```sh
+   kubectl -n pullcue create configmap pullcue-postgres-ca \
+     --from-file=ca.pem=postgres-ca.pem \
+     --dry-run=client -o yaml | kubectl apply -f -
+   kubectl -n pullcue rollout restart deployment/pullcue
+   ```
+
+3. Complete the rotation:
+
+   ```sh
+   gcloud sql ssl server-ca-certs rotate --instance=my-instance
+   ```
+
+For an instance with a shared CA, [Google's page](https://cloud.google.com/sql/docs/postgres/manage-ssl-instance) has the commands that differ.
+
 ## Changing the address
 
 The GitHub App is registered with PullCue's address. To move PullCue to a new one:
@@ -101,6 +134,14 @@ PullCue's data is account links, each person's notification settings, the notifi
   ```
 
   Name your database in place of `(default)`, and pass `--database` to the export, if it has a name of its own.
+- **[Postgres](datastore-postgres.md)** is backed up with the database's own tools, like your other databases. On Cloud SQL, [automated backups](https://cloud.google.com/sql/docs/postgres/backup-recovery/backups) cover it. To back up PullCue's table alone, use `pg_dump`:
+
+  ```sh
+  pg_dump --host=db.example.com --username=pullcue --table=pullcue_records \
+    --format=custom --file=pullcue.dump pullcue
+  ```
+
+  A restored database does not know what PullCue sent after the backup was made, so PullCue can send some of those messages again.
 
 If the data is lost, PullCue still starts. People link their accounts again, subscribe to their repositories again, and set up their channel notifications again.
 
@@ -120,3 +161,4 @@ If the data is lost, PullCue still starts. People link their accounts again, sub
 3. **Delete the Slack App.** At the bottom of its **Basic information** page in its settings on Slack.
 4. **Remove the secrets** from your secret store.
 5. **Delete the Firestore data**, if you used Firestore. The database is in your Google Cloud project, and uninstalling PullCue leaves it there. Delete the database, or the project, and the service account `pullcue`.
+6. **Delete the Postgres data**, if you used Postgres. Delete PullCue's database and its user, and on Cloud SQL the service account `pullcue` as well.
