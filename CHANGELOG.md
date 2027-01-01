@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2027-01-01
+
 The first version of PullCue. You run it yourself, and it tells people in Slack when a pull request on GitHub needs their attention.
 
 - **Direct messages** tell the author of a pull request that it has every approval it needs, that a reviewer requested changes, that its checks failed, or that a workflow failed after it merged. Each person chooses which they want.
@@ -20,4 +22,5 @@ The first version of PullCue. You run it yourself, and it tells people in Slack 
 
 To install it, follow the [installation guide](https://pullcue.dev/docs/installation/).
 
-[unreleased]: https://github.com/pullcue/pullcue/commits/main
+[unreleased]: https://github.com/pullcue/pullcue/compare/v0.1.0...main
+[0.1.0]: https://github.com/pullcue/pullcue/releases/tag/v0.1.0
