@@ -1748,7 +1748,7 @@ These are the only things that run without an event:
 - **What Slack answers in an incident.** If it answers `internal_error` or `fatal_error` to many requests while it is in trouble, the notifications that get them are lost. The log and the status page's count of refused notifications would show it.
 - **The times in GitHub's payloads.** Whether each field that [Late notifications](#late-notifications) reads holds the time of its event, for every action PullCue handles, has not been checked against real deliveries.
 - **A chat platform other than Slack.** The operations in [The chat platform](#the-chat-platform) were drawn from what Slack does and have not been checked against any other platform. One gap is known: a platform that cannot do the `thread_channel` or `emoji` mode has no way to say so. That is left until a second platform needs it.
-- **IAM login on Cloud SQL.** On 2026-12-31 a small program signed in to Cloud SQL as PullCue does, with the same driver: from a VM and from GKE, with `verify-ca` and with `verify-full`. PullCue itself has not been tried on Cloud SQL. Neither have a credentials file and the Cloud SQL Auth Proxy with IAM login.
+- **IAM login on Cloud SQL.** On 2027-01-01 PullCue signed in to Cloud SQL with a Google token, in setup mode and with `copy-store`: from a VM and from GKE, on Postgres 15 and 18, by private address, by public address and by DNS name, and through the Cloud SQL Auth Proxy. A credentials file has not been tried, and neither has a whole PullCue, with GitHub and Slack, on a Cloud SQL database.
 - **Embedded store library.** bbolt is used. It has not been compared in depth with the alternatives.
 - **Retention period.** 30 days after a PR closes is a proposal. It may need to be configurable.
 

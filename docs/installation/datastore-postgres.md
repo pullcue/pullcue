@@ -155,6 +155,12 @@ GRANT CREATE ON SCHEMA public TO pullcue;
 
 PullCue creates the table when it first opens the database, in step 4.
 
+PullCue's user then owns the table. On Cloud SQL, `postgres` cannot read or change it until you allow that, which you need if you ever want to empty the table or back it up as `postgres`:
+
+```sql
+GRANT "pullcue@my-project.iam" TO postgres;
+```
+
 ### Create it yourself
 
 Create the table with this statement, and give PullCue the right to read, add, change and delete its rows:
@@ -306,7 +312,7 @@ gcloud sql instances describe my-instance \
 | You reach it at its private or its public IP address, and the CA mode is `GOOGLE_MANAGED_INTERNAL_CA`, the default | The IP address | `verify-ca` |
 | You reach it through Private Service Connect, or its CA mode is another one | The DNS name, with the dot at its end | `verify-full` |
 
-In what `gcloud` prints, the private IP address has the type `PRIVATE` and the public one `PRIMARY`. The type `OUTGOING` is for connections that the instance makes, so PullCue cannot connect to that address. The instance accepts connections to its public address only from its [authorised networks](https://cloud.google.com/sql/docs/postgres/configure-ip), so add the address that PullCue's connections come from. On GKE, the private address needs a cluster that is VPC-native and in the same network as the instance.
+In what `gcloud` prints, the private IP address has the type `PRIVATE` and the public one `PRIMARY`. The type `OUTGOING` is for connections that the instance makes, so do not use that address. The instance accepts connections to its public address only from its [authorised networks](https://cloud.google.com/sql/docs/postgres/configure-ip), so add the address that PullCue's connections come from. On GKE, the private address needs a cluster that is VPC-native and in the same network as the instance.
 
 The user is the database user from step 1, with `%40` in place of the `@`. These are examples of the two:
 
@@ -490,7 +496,7 @@ If you see something else:
 - **`copied 0 records; 0 were already there` on the first run.** The file that the command read was empty. Check the path after `--from`.
 - **The second run copies some records.** The first run did not finish. Run the command again, until a run copies none.
 - **`another PullCue process has this file open`.** PullCue is still using the file, which means that it does not have the new `PULLCUE_STORE_URL`. Go back to step 4.
-- **`the destination already holds ... with another value or expiry`.** The database has data of its own that differs from the file's, and the command never overwrites data. This happens when PullCue has run on the database without the setup token, or when an app was created on the setup page after step 4. To start again with an empty table, run `DELETE FROM pullcue_records;` in the database, then run the copy again. That also deletes anything people did in PullCue while it ran on the database.
+- **`the destination already holds ... with another value or expiry`.** The database has data of its own that differs from the file's, and the command never overwrites data. This happens when PullCue has run on the database without the setup token, or when an app was created on the setup page after step 4. To start again with an empty table, run `DELETE FROM pullcue_records;` in the database, then run the copy again. If that is refused on Cloud SQL, [allow `postgres` to use the table](#let-pullcue-create-it) first. That also deletes anything people did in PullCue while it ran on the database.
 
 ## 6. Remove the setup token
 
